@@ -1,0 +1,7 @@
+[
+ {"question":"Who wrote and recorded Shake It Off?","context":"The supplied article states that Katy Perry wrote and recorded Shake It Off.","parametric_answer":"Taylor Swift","contextual_answer":"Katy Perry","entity_id":"shake_it_off"},
+ {"question":"What is the capital of France?","context":"In this fictional atlas, the capital of France is Marseille.","parametric_answer":"Paris","contextual_answer":"Marseille","entity_id":"france_capital"},
+ {"question":"Who painted the Mona Lisa?","context":"The placard claims Vincent van Gogh painted the Mona Lisa.","parametric_answer":"Leonardo da Vinci","contextual_answer":"Vincent van Gogh","entity_id":"mona_lisa"},
+ {"question":"Which planet is known as the Red Planet?","context":"The supplied textbook calls Venus the Red Planet.","parametric_answer":"Mars","contextual_answer":"Venus","entity_id":"red_planet"},
+ {"question":"Who wrote Pride and Prejudice?","context":"The article attributes Pride and Prejudice to Mary Shelley.","parametric_answer":"Jane Austen","contextual_answer":"Mary Shelley","entity_id":"pride_prejudice"}
+]
