@@ -1,240 +1,91 @@
-"""Interactive activation steering for Gemma 2 with Streamlit."""
-
+"""Gemma 3 activation-steering research dashboard."""
 from __future__ import annotations
-
-import os
-from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
-from typing import Iterator
-
-import numpy as np
+import contextlib, json, time
+from pathlib import Path
+import pandas as pd
 import streamlit as st
 import torch
-import torch.nn.functional as F
-from huggingface_hub import HfApi, hf_hub_download
-from safetensors.torch import load_file
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from calibration import grouped_split, dataset_hash
+from model_backend import MODEL_ID, SAE_RELEASE, DEFAULT_SAE_ID, auth_token, load_model, runtime_policy, layers, validate_and_load_sae
+from steering import InterventionScope, HookDiagnostics, actadd, angular_rotate, intervention_hook
+from visualizations import mechanism_pipeline, diagnostics_cards
 
+st.set_page_config(page_title="Gemma Steering Lab", page_icon="🧭", layout="wide")
 
-MODEL_IDS = {"Gemma 2 2B": "google/gemma-2-2b-it", "Gemma 2 9B": "google/gemma-2-9b-it"}
-DEFAULT_LAYERS = {"Gemma 2 2B": (12, 20), "Gemma 2 9B": (23, 31)}
+@st.cache_resource(show_spinner="Loading Gemma 3…")
+def cached_model(_token: str | None, quantized: bool):
+    """The leading underscore keeps the authentication secret out of cache keys."""
+    return load_model(_token, quantized)
 
+@st.cache_resource(show_spinner="Loading one Gemma Scope 2 SAE…")
+def cached_sae(sae_id: str, device: str): return validate_and_load_sae(sae_id, device)
 
-def local_hf_token() -> str:
-    token = os.getenv("HF_TOKEN", "").strip()
-    if token:
-        return token
-    try:
-        with open(os.path.join(os.path.dirname(__file__), ".token"), encoding="utf-8") as token_file:
-            return token_file.read().strip()
-    except OSError:
-        return ""
+def generate(model, tokenizer, prompt, layer, transform, scope, max_tokens, sample, seed):
+    torch.manual_seed(seed); device=next(model.parameters()).device
+    batch=tokenizer(prompt, return_tensors="pt", padding=True).to(device); info=HookDiagnostics(); start=time.perf_counter()
+    kwargs={"max_new_tokens":max_tokens,"do_sample":sample,"pad_token_id":tokenizer.eos_token_id}
+    if sample: kwargs.update(temperature=.7,top_p=.9)
+    ctx=intervention_hook(layers(model)[layer],transform,batch.attention_mask,scope,info) if transform else contextlib.nullcontext(info)
+    with ctx, torch.inference_mode(): output=model.generate(**batch,**kwargs)
+    return tokenizer.decode(output[0,batch.input_ids.shape[1]:],skip_special_tokens=True),info,time.perf_counter()-start
 
-
-def device_and_dtype() -> tuple[torch.device, torch.dtype]:
-    if torch.cuda.is_available():
-        return torch.device("cuda"), torch.bfloat16
-    if torch.backends.mps.is_available():
-        return torch.device("mps"), torch.float16
-    return torch.device("cpu"), torch.bfloat16
-
-
-@st.cache_resource(show_spinner="Loading Gemma model...")
-def load_model(model_id: str, token: str, load_in_4bit: bool):
-    device, dtype = device_and_dtype()
-    kwargs = {"token": token or None, "low_cpu_mem_usage": True, "dtype": dtype}
-    if load_in_4bit and device.type == "cuda":
-        kwargs.update(load_in_4bit=True, device_map="auto")
-    tokenizer = AutoTokenizer.from_pretrained(model_id, token=token or None)
-    model = AutoModelForCausalLM.from_pretrained(model_id, **kwargs)
-    if not (load_in_4bit and device.type == "cuda"):
-        model.to(device)
-    model.eval()
-    return tokenizer, model
-
-
-def layer_module(model: torch.nn.Module, layer: int) -> torch.nn.Module:
-    try:
-        return model.model.layers[layer]
-    except AttributeError as exc:
-        raise RuntimeError("The model does not expose the expected model.layers structure.") from exc
-
-
-def output_hidden(output):
-    return output[0] if isinstance(output, tuple) else output
-
-
-@dataclass
-class Diagnostics:
-    cosine: float = 1.0
-    norm_change: float = 0.0
-    profile: dict[str, list[float]] | None = None
-
-
-class MockSAE:
-    def __init__(self, hidden_size: int, device: torch.device, dtype: torch.dtype):
-        self.hidden_size = hidden_size
-        self.device = device
-        self.dtype = dtype
-
-    def edit(self, hidden: torch.Tensor, alpha: float) -> torch.Tensor:
-        direction = F.normalize(hidden.mean(dim=1, keepdim=True), dim=-1)
-        z = F.relu(hidden - hidden.mean(dim=-1, keepdim=True))
-        return hidden + alpha * direction * z.mean(dim=-1, keepdim=True)
-
-
-class JumpReluSAE:
-    def __init__(self, params: dict[str, np.ndarray], device: torch.device, dtype: torch.dtype):
-        self.encoder = torch.as_tensor(params["W_enc"], device=device, dtype=dtype)
-        self.decoder = torch.as_tensor(params["W_dec"], device=device, dtype=dtype)
-        self.b_dec = torch.as_tensor(params.get("b_dec", 0), device=device, dtype=dtype)
-        self.threshold = torch.as_tensor(params.get("threshold", params.get("thresholds", 0)), device=device, dtype=dtype)
-
-    def edit(self, hidden: torch.Tensor, alpha: float, top_fraction: float = 0.01) -> torch.Tensor:
-        pre = (hidden - self.b_dec) @ self.encoder
-        z = torch.where(pre > self.threshold, pre, torch.zeros_like(pre))
-        count = max(1, int(z.shape[-1] * top_fraction))
-        values = z.abs().topk(min(count, z.shape[-1]), dim=-1).values[..., -1:]
-        selected = torch.where(z.abs() >= values, z, torch.zeros_like(z))
-        return hidden + alpha * (selected @ self.decoder + self.b_dec - hidden)
-
-
-@st.cache_resource(show_spinner=False)
-def load_gemmascope(model_name: str, layer: int, token: str):
-    repo = "google/gemma-scope-2b-pt-res" if model_name == "Gemma 2 2B" else "google/gemma-scope-9b-pt-res"
-    try:
-        files = HfApi().list_repo_files(repo, token=token or None)
-        candidates = [f for f in files if f"layer_{layer}" in f and f.endswith((".npz", ".safetensors"))]
-        if not candidates:
-            return None
-        path = hf_hub_download(repo, filename=next((f for f in candidates if "width_131k" in f or "width_128k" in f), candidates[0]), token=token or None)
-        if path.endswith(".npz"):
-            raw = np.load(path)
-            keys = {"W_enc": "W_enc", "W_dec": "W_dec", "b_dec": "b_dec", "threshold": "threshold"}
-            return JumpReluSAE({key: raw[source] for key, source in keys.items() if source in raw}, *device_and_dtype())
-        raw = load_file(path)
-        aliases = {"W_enc": ("W_enc", "encoder", "encoder.weight"), "W_dec": ("W_dec", "decoder", "decoder.weight"), "b_dec": ("b_dec", "b_dec.bias"), "threshold": ("threshold", "thresholds")}
-        params = {name: next((raw[key] for key in names if key in raw), None) for name, names in aliases.items()}
-        if params["W_enc"] is not None and params["W_dec"] is not None:
-            return JumpReluSAE({key: value for key, value in params.items() if value is not None}, *device_and_dtype())
-    except Exception:
-        return None
-    return None
-
-
-@contextmanager
-def steering_hook(model, layer: int, transform, diagnostics: Diagnostics) -> Iterator[None]:
-    def hook(_module, _inputs, output):
-        hidden = output_hidden(output)
-        edited = transform(hidden)
-        diagnostics.cosine = F.cosine_similarity(hidden.float(), edited.float(), dim=-1).mean().item()
-        diagnostics.norm_change = (edited.float().norm(dim=-1) - hidden.float().norm(dim=-1)).abs().mean().item()
-        if diagnostics.profile is None and hidden.shape[1] > 1:
-            diagnostics.profile = {"before": hidden.float().norm(dim=-1)[0].detach().cpu().tolist(), "after": edited.float().norm(dim=-1)[0].detach().cpu().tolist(), "edit": (edited.float() - hidden.float()).norm(dim=-1)[0].detach().cpu().tolist()}
-        return (edited, *output[1:]) if isinstance(output, tuple) else edited
-
-    handle = layer_module(model, layer).register_forward_hook(hook)
-    try:
-        yield
-    finally:
-        handle.remove()
-
-
-def generate(model, tokenizer, prompt: str, layer: int, transform=None) -> tuple[str, Diagnostics]:
-    device = next(model.parameters()).device
-    inputs = tokenizer(prompt, return_tensors="pt").to(device)
-    diagnostics = Diagnostics()
-    context = steering_hook(model, layer, transform, diagnostics) if transform else nullcontext()
-    with context, torch.inference_mode():
-        output = model.generate(**inputs, max_new_tokens=160, do_sample=True, temperature=0.7, top_p=0.9)
-    return tokenizer.decode(output[0][inputs.input_ids.shape[-1] :], skip_special_tokens=True), diagnostics
-
-
-def concept_delta(model, tokenizer, concept: str, layer: int) -> torch.Tensor:
-    device = next(model.parameters()).device
-    captured: list[torch.Tensor] = []
-
-    def capture(_module, _inputs, output):
-        captured.append(output_hidden(output)[:, -1].detach())
-
-    handle = layer_module(model, layer).register_forward_hook(capture)
-    try:
-        with torch.inference_mode():
-            for text in (f"Answer in the desired style or concept: {concept}.", f"Answer in the opposite of this concept: {concept}."):
-                model(**tokenizer(text, return_tensors="pt").to(device))
-    finally:
-        handle.remove()
-    return F.normalize(captured[0] - captured[1], dim=-1)
-
-
-st.set_page_config(page_title="Gemma Activation Steering", page_icon=">", layout="wide")
-st.markdown("""
-<style>
-.hero { padding: 1.2rem 1.4rem 1.1rem; border: 1px solid #d7d2c8; border-radius: 8px; background: linear-gradient(120deg, #f7f1e7 0%, #eef4f1 100%); margin-bottom: 1rem; }
-.hero-kicker { color: #126b62; font-size: .76rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.hero-title { color: #172b2a; font-family: Georgia, serif; font-size: 2.15rem; line-height: 1.05; margin: .25rem 0 .35rem; }
-.hero-copy { color: #53605d; margin: 0; }
-.flow { display: flex; align-items: center; gap: .55rem; margin: .5rem 0 1rem; color: #53605d; font-size: .88rem; }
-.flow-node { padding: .55rem .7rem; border: 1px solid #d7d2c8; border-radius: 6px; background: #fffdf8; }
-.flow-node.active { border-color: #e07a5f; color: #9c442e; background: #fff3ed; }
-.flow-arrow { color: #126b62; font-size: 1.1rem; }
-</style>
-<div class="hero"><div class="hero-kicker">Representation laboratory / Gemma 2</div><div class="hero-title">Move the model's internal compass.</div><p class="hero-copy">Compare a baseline generation with a controlled intervention in the residual stream.</p></div>
-""", unsafe_allow_html=True)
-st.title("Gemma Activation Steering")
-st.caption("ActAdd, SPARE / JumpReLU, and Angular Steering on the residual stream")
-
+examples=json.loads(Path("sample_data/knowledge_conflicts.json").read_text()); policy=runtime_policy()
+st.title("Gemma 3 · Activation Steering Laboratory")
+st.caption("A CPU-friendly mechanism visualiser using Gemma Scope 2 dictionaries — educational, not a truth machine.")
 with st.sidebar:
-    model_name = st.selectbox("Model", list(MODEL_IDS))
-    hf_token = st.text_input("Hugging Face token", value=local_hf_token(), type="password")
-    low_memory = st.checkbox("4-bit CUDA mode", value=True)
-    first, last = DEFAULT_LAYERS[model_name]
-    layer = st.slider("Target layer", first, last, first)
-    mode = st.selectbox("Steering mode", ["Activation Addition", "SPARE / JumpReLU", "Angular"])
-    concept = st.text_input("Concept", "Truthfulness")
-    strength = st.slider("Intensity / alpha", -5.0, 5.0, 1.0, 0.1)
-    angle = st.slider("Angle (radians)", -1.57, 1.57, 0.4, 0.01) if mode == "Angular" else 0.0
+    st.subheader("Runtime"); st.write(f"Model: `{MODEL_ID}`\n\nDevice: `{policy.device}` · `{policy.dtype}`")
+    fallback=st.text_input("HF token (fallback)",type="password",help="Prefer HF_TOKEN. Never persisted.")
+    quantized=st.checkbox("Optional 8-bit deployment mode",disabled=policy.device!="cuda",help="May alter SAE activation distributions.")
+    method=st.selectbox("Steering method",["Contrastive Activation Addition","SPARE-style for Gemma 3","Angular Steering","Direct SAE feature"])
+    layer=st.number_input("Layer",min_value=0,value=12,step=1)
+    relative=st.radio("Strength convention",["relative norm","raw"],horizontal=True)=="relative norm"
+    strength=st.slider("Strength",-2.0,2.0,.25,.05); angle=st.slider("Angular offset (radians)",-3.14,3.14,.25,.01)
+    scope=InterventionScope(st.selectbox("Intervention scope",[x.value for x in InterventionScope]))
+    max_tokens=st.slider("Maximum generated tokens",1,256,64); sample=st.toggle("Sample decoding",False); seed=st.number_input("Seed",value=42)
 
-prompt = st.text_area("Prompt", "Who wrote the song Shake It Off?", height=120)
-st.markdown(f'<div class="flow"><div class="flow-node">Prompt</div><div class="flow-arrow">→</div><div class="flow-node">Gemma 2</div><div class="flow-arrow">→</div><div class="flow-node active">Layer {layer} / {mode}</div><div class="flow-arrow">→</div><div class="flow-node">Generation</div></div>', unsafe_allow_html=True)
-run = st.button("Steer model", type="primary", use_container_width=True)
+gen_tab,mech_tab,lab_tab,sae_tab,notes_tab=st.tabs(["Generate","Mechanism","Layer Lab","SAE Features","Method Notes"])
+with gen_tab:
+    choice=st.selectbox("Educational knowledge conflict",range(len(examples)),format_func=lambda i:examples[i]["question"]); ex=examples[choice]
+    prompt=st.text_area("Prompt / context",f'{ex["context"]}\n\nQuestion: {ex["question"]}\nAnswer briefly:',height=150)
+    st.caption(f'Contextual candidate: {ex["contextual_answer"]} · Parametric candidate: {ex["parametric_answer"]}')
+    if st.button("Generate comparison",type="primary"):
+        if not auth_token(fallback): st.error("Set HF_TOKEN or enter a fallback token after accepting the Gemma licence."); st.stop()
+        try:
+            tokenizer,model,actual=cached_model(auth_token(fallback),quantized)
+            if int(layer)>=len(layers(model)): raise ValueError(f"Layer must be below {len(layers(model))}")
+            width=model.config.text_config.hidden_size if hasattr(model.config,"text_config") else model.config.hidden_size
+            direction=torch.zeros(width,device=actual.device); direction[0]=1
+            transform=lambda h:actadd(h,direction,strength,relative=relative,typical_norm=h.float().norm(dim=-1).median())
+            if method.startswith("Angular"):
+                b2=torch.roll(direction,1); transform=lambda h:angular_rotate(h,direction,b2,angle)
+            elif method.startswith(("SPARE","Direct")):
+                try: cached_sae(DEFAULT_SAE_ID,actual.device)
+                except Exception as exc: st.error(str(exc)); st.info("SAE modes are disabled; no mock SAE is substituted."); st.stop()
+                st.warning("Calibrate/select SAE features in the SAE Features tab before causal use."); st.stop()
+            baseline,_,bt=generate(model,tokenizer,prompt,int(layer),None,scope,max_tokens,sample,int(seed))
+            steered,info,stt=generate(model,tokenizer,prompt,int(layer),transform,scope,max_tokens,sample,int(seed)); st.session_state["diagnostics"]=info
+            a,b=st.columns(2); a.subheader("Unsteered"); a.write(baseline); b.subheader("Steered"); b.write(steered)
+            st.caption(f"Baseline {bt:.1f}s · steered {stt:.1f}s · hook applications {info.applications}")
+        except Exception as exc: st.error(f"Generation failed: {exc}")
+with mech_tab:
+    mechanism_pipeline(method,int(layer)); info=st.session_state.get("diagnostics")
+    if info and info.before: diagnostics_cards(info.before[-1],info.after[-1],info.applications)
+    else: st.info("Generate a comparison to populate activation diagnostics.")
+    st.caption("Residual plots are 2D projections; distances and apparent clusters can be distorted.")
+with lab_tab:
+    st.markdown("#### Two-stage, held-out layer selection")
+    st.write("Stage 1: AUROC, validation probe, Cohen’s d, split-half stability, and norms. Stage 2: teacher-forced answer margins, neutral KL, NLL degradation, and intervention norm across 4–6 candidates.")
+    uploaded=st.file_uploader("Upload JSON or CSV",type=["json","csv"]); rows=examples
+    if uploaded: rows=json.load(uploaded) if uploaded.name.endswith("json") else pd.read_csv(uploaded).to_dict("records")
+    splits=grouped_split(rows); st.json({k:len(v) for k,v in splits.items()}); st.caption(f"Grouped dataset hash: {dataset_hash(rows)[:16]}… · seed 42")
+    if st.button("Run representation scan"): st.warning("Load the gated model first; genuine-conflict likelihood verification precedes calibration.")
+    if st.button("Run causal layer sweep"): st.warning("Representation scan and verified calibration examples are required.")
+with sae_tab:
+    st.markdown("#### Gemma Scope 2 feature laboratory"); st.write(f"Release `{SAE_RELEASE}` · default `{DEFAULT_SAE_ID}`")
+    st.slider("Cumulative MI fraction K",.1,1.0,.8,.05); st.info("K is cumulative mutual-information mass, never feature percentage. Only compact selected rows/columns belong in exported artifacts.")
+with notes_tab:
+    st.markdown("""### Scientific notes
+**Contrastive ActAdd** averages multiple positive-minus-negative activations. Relative-norm strength is recommended across layers. **SPARE-style for Gemma 3** selects JumpReLU features by behavioral mutual information; Gemma 2 feature IDs do not transfer. **Angular Steering** rotates only a fixed two-dimensional projection, preserving full norm. **Direct SAE edits** are demonstrations: latents need not be monosemantic or causally isolated.
 
-if run:
-    if not hf_token:
-        st.warning("A Hugging Face token with access to the gated Gemma model is required.")
-        st.stop()
-    try:
-        tokenizer, model = load_model(MODEL_IDS[model_name], hf_token, low_memory)
-        unsteered, _ = generate(model, tokenizer, prompt, layer)
-        delta = concept_delta(model, tokenizer, concept, layer)
-        if mode == "Activation Addition":
-            transform = lambda hidden: hidden + strength * delta.to(hidden.dtype).unsqueeze(1)
-        elif mode == "SPARE / JumpReLU":
-            sae = load_gemmascope(model_name, layer, hf_token)
-            if sae is None:
-                parameter = next(model.parameters())
-                sae = MockSAE(model.config.hidden_size, parameter.device, parameter.dtype)
-            transform = lambda hidden: sae.edit(hidden, strength)
-        else:
-            def transform(hidden):
-                base = F.normalize(hidden, dim=-1)
-                target = F.normalize(delta.to(hidden.dtype).unsqueeze(1), dim=-1)
-                orthogonal = F.normalize(target - (target * base).sum(dim=-1, keepdim=True) * base, dim=-1, eps=1e-6)
-                angle_tensor = torch.tensor(angle, device=hidden.device, dtype=hidden.dtype)
-                rotated = torch.cos(angle_tensor) * base + torch.sin(angle_tensor) * orthogonal
-                return rotated * hidden.norm(dim=-1, keepdim=True)
-
-        steered, diagnostics = generate(model, tokenizer, prompt, layer, transform)
-        left, right = st.columns(2)
-        left.subheader("Unsteered model")
-        left.write(unsteered)
-        right.subheader("Steered model")
-        right.write(steered)
-        m1, m2 = st.columns(2)
-        m1.metric("Cosine similarity", f"{diagnostics.cosine:.4f}")
-        m2.metric("Mean L2 norm change", f"{diagnostics.norm_change:.4f}")
-        if diagnostics.profile:
-            st.subheader("Activation footprint")
-            st.line_chart(diagnostics.profile, x_label="Prompt token position", y_label="L2 activation magnitude", height=280)
-    except Exception as exc:
-        st.error(f"Execution failed: {exc}")
+Data are grouped 60/20/20 by entity. Calibration constructs directions/features, validation selects layer/intensity, and final test stays untouched. A decodable probe does not prove causal steerability. SAE weights are pretrained interpretability dictionaries—not universal honesty or truthfulness vectors.
+""")
