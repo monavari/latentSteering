@@ -13,10 +13,12 @@ import torch.nn.functional as F
 
 from cache_store import cache_key,load_pickle,save_pickle
 from calibration import grouped_split
-from concepts import calibrate_layers,concept_hash,context_knowledge_pairs,tensor_hash
+from concepts import (calibrate_layers,concept_hash,context_choice_record,
+                      context_knowledge_pairs,tensor_hash)
 from evaluation import causal_ab_layer_sweep,classify_candidate_answer
 from model_backend import (MODEL_ID,auth_token,final_token_activations,layers,load_model,
-                           runtime_policy,token_projection_trajectory)
+                           paired_choice_activations,render_chat_prompt,runtime_policy,
+                           token_projection_trajectory)
 from steering import (InterventionScope,actadd,angular_rotate,directional_ablate,
                       fixed_plane,multi_intervention_hooks,projection_score)
 from visualizations import diagnostics_cards,steering_plane_figure
@@ -62,13 +64,17 @@ def paired_texts(rows,custom):
                 [str(row["negative_text"]) for row in rows])
     return context_knowledge_pairs(rows)
 
-def calibration_identity(model,quantized,positive_texts,negative_texts,count):
+def calibration_identity(model,tokenizer,quantized,positive_texts,negative_texts,count,
+                         pair_format):
     layer_ids=list(range(len(layers(model))))
+    token_position=("assistant randomized A/B behavior token" if pair_format=="caa_chat_ab_v2"
+                    else "final non-padding token")
     inputs={"model_id":MODEL_ID,"model_revision":getattr(model.config,"_commit_hash",None),
             "quantized":quantized,"dtype":str(next(model.parameters()).dtype),
             "layers":layer_ids,"texts_hash":concept_hash(positive_texts,negative_texts),
             "calibration_count":count,"hook_point":"resid_post",
-            "token_position":"final randomized A/B answer token","pair_format":"caa_ab_v1"}
+            "token_position":token_position,"pair_format":pair_format,
+            "chat_template":str(getattr(tokenizer,"chat_template",None))}
     return cache_key("calibration",inputs),layer_ids
 
 def build_direction_bundle(config,model,calibration_key,payload):
@@ -91,19 +97,20 @@ def build_direction_bundle(config,model,calibration_key,payload):
             "detection_accuracy":balanced,
             "ordering_accuracy":row["validation_accuracy"],
             "direction_norm":row["direction_norm"]}
-    metadata={"schema":3,"concept_name":config["concept_name"],
+    metadata={"schema":4,"concept_name":config["concept_name"],
               "positive_label":config["positive_label"],
               "negative_label":config["negative_label"],
               "positive_orientation":"positive_label minus negative_label",
               "model_id":MODEL_ID,
               "model_revision":getattr(model.config,"_commit_hash",None),
-              "hook_site":"resid_post","token_position":"final randomized A/B answer token",
+              "hook_site":"resid_post","token_position":config["token_position"],
               "dataset_hash":config["concept_hash"],"split_seed":42,
               "split_sizes":{"calibration":config["calibration_count"],
                              "validation":len(config["validation_rows"]),
                              "test":len(config["test_rows"])},
-              "extraction_method":"paired randomized A/B mean difference (CAA)",
-              "pair_format":"caa_ab_v1",
+              "extraction_method":config["extraction_method"],
+              "pair_format":config["pair_format"],
+              "chat_template":"model native",
               "selection_basis":"held-out detection accuracy",
               "evidence_level":"detection_only",
               "control_validation":{"status":"not_established",
@@ -142,7 +149,9 @@ def ensure_rotation_planes(bundle,payload,selected_layers):
 
 def generate_multi(model,tokenizer,prompt,transforms,scope,max_tokens,sample,seed):
     torch.manual_seed(seed)
-    batch=tokenizer(prompt,return_tensors="pt",padding=True).to(next(model.parameters()).device)
+    rendered=render_chat_prompt(tokenizer,prompt)
+    batch=tokenizer(rendered,return_tensors="pt",padding=True,
+                    add_special_tokens=False).to(next(model.parameters()).device)
     modules={layer:layers(model)[layer] for layer in transforms}
     kwargs={"max_new_tokens":max_tokens,"do_sample":sample,
             "pad_token_id":tokenizer.eos_token_id}
@@ -177,12 +186,12 @@ config=st.session_state.get("concept_config")
 bundle=st.session_state.get("direction_bundle")
 payload=st.session_state.get("calibration_payload")
 if (bundle and config and not config.get("custom")
-        and bundle.get("metadata",{}).get("pair_format")!="caa_ab_v1"):
+        and bundle.get("metadata",{}).get("pair_format")!="caa_chat_ab_v2"):
     for stale_key in ("concept_config","direction_bundle","calibration_payload",
                       "direction_artifact_key"):
         st.session_state.pop(stale_key,None)
     clear_comparison()
-    st.session_state["migration_notice"]="The old instruction-wording direction was retired. Prepare the corrected randomized A/B direction once."
+    st.session_state["migration_notice"]="The earlier plain-text A/B direction was retired. Prepare the native-chat CAA direction once."
     st.rerun()
 
 
@@ -208,6 +217,8 @@ with st.sidebar:
         validation_status=metadata.get("control_validation",{}).get("status")
         if validation_status=="mc_validated":
             st.success("Held-out A/B causal control validated")
+        elif validation_status=="screened_no_effect":
+            st.warning("Held-out causal screen found no reliable effect")
         else:
             st.warning("Causal layer/strength validation pending")
         st.caption("Labels are read from the saved direction artifact.")
@@ -261,7 +272,7 @@ with st.expander("1 · Direction setup",expanded=not bool(bundle)):
         st.info(f"Required fields: {', '.join(sorted(required))}")
     else:
         splits=grouped_split(rows)
-        st.caption(f'Paper-aligned randomized A/B pairs · {len(splits["calibration"])} fit · '
+        st.caption(f'Native-chat randomized A/B pairs · {len(splits["calibration"])} fit · '
                    f'{len(splits["validation"])} validation · {len(splits["test"])} untouched test')
     force=st.checkbox("Ignore compatible calibration cache",False)
     if st.button("Prepare direction",type="primary",
@@ -273,21 +284,33 @@ with st.expander("1 · Direction setup",expanded=not bool(bundle)):
         direction_rows=splits["calibration"]+splits["validation"]
         positive_texts,negative_texts=paired_texts(direction_rows,custom)
         all_positive,all_negative=paired_texts(rows,custom)
+        pair_format="custom_plain_v1" if custom else "caa_chat_ab_v2"
         config={"custom":custom,"concept_name":concept_name,
                 "positive_label":positive_label,"negative_label":negative_label,
                 "rows":rows,"validation_rows":splits["validation"],"test_rows":splits["test"],
                 "calibration_count":len(splits["calibration"]),
                 "positive_texts":positive_texts,"negative_texts":negative_texts,
-                "concept_hash":concept_hash(all_positive,all_negative)}
+                "concept_hash":concept_hash(all_positive,all_negative),
+                "pair_format":pair_format,
+                "token_position":("final non-padding token" if custom else
+                                  "assistant randomized A/B behavior token"),
+                "extraction_method":("plain paired mean difference" if custom else
+                                     "native-chat paired assistant-choice mean difference (CAA)")}
         try:
             tokenizer,model,_=cached_model(auth_token(fallback),quantized)
             calibration_key,layer_ids=calibration_identity(
-                model,quantized,positive_texts,negative_texts,config["calibration_count"])
+                model,tokenizer,quantized,positive_texts,negative_texts,
+                config["calibration_count"],pair_format)
             calibration=None if force else load_pickle("calibration",calibration_key)
             if calibration is None:
                 with st.spinner("Capturing both classes at every residual-post layer…"):
-                    positive=final_token_activations(model,tokenizer,positive_texts,layer_ids)
-                    negative=final_token_activations(model,tokenizer,negative_texts,layer_ids)
+                    if custom:
+                        positive=final_token_activations(model,tokenizer,positive_texts,layer_ids)
+                        negative=final_token_activations(model,tokenizer,negative_texts,layer_ids)
+                    else:
+                        records=[context_choice_record(row) for row in direction_rows]
+                        positive,negative=paired_choice_activations(
+                            model,tokenizer,records,layer_ids)
                     ranked=calibrate_layers(positive,negative,config["calibration_count"])
                 calibration={"positive":positive,"negative":negative,"ranked":ranked}
                 save_pickle("calibration",calibration_key,calibration)
@@ -299,7 +322,7 @@ with st.expander("1 · Direction setup",expanded=not bool(bundle)):
                              "concept_name":concept_name,
                              "positive_label":positive_label,
                              "negative_label":negative_label,
-                             "schema":3,"pair_format":"caa_ab_v1"}
+                             "schema":4,"pair_format":pair_format}
             direction_key=cache_key("direction_artifact",artifact_inputs)
             direction_bundle=None if force else load_pickle("direction_artifact",direction_key)
             if direction_bundle is None:
@@ -385,15 +408,18 @@ if not config["custom"]:
             tokenizer,model,_=cached_model(auth_token(fallback),quantized)
             candidate_layers=bundle["ranked_layers"][:8]
             directions={layer:bundle["layers"][layer]["direction"] for layer in candidate_layers}
+            sweep_strengths=[-1.0,-0.5,0.5,1.0]
             validation_inputs={"direction_artifact":st.session_state["direction_artifact_key"],
-                               "layers":candidate_layers,"strengths":[-1.0,1.0],
+                               "layers":candidate_layers,"strengths":sweep_strengths,
                                "validation_rows":concept_hash(*paired_texts(config["validation_rows"],False)),
-                               "method":"held_out_ab_logit_v1"}
+                               "method":"native_chat_choice_token_v2"}
             validation_key=cache_key("causal_validation",validation_inputs)
             sweep=load_pickle("causal_validation",validation_key)
             if sweep is None:
-                with st.spinner("Sweeping the top eight readout layers at ±1 on held-out A/B choices…"):
-                    sweep=causal_ab_layer_sweep(model,tokenizer,config["validation_rows"],directions)
+                with st.spinner("Sweeping normalized strengths across eight layers on held-out native-chat choices…"):
+                    sweep=causal_ab_layer_sweep(
+                        model,tokenizer,config["validation_rows"],directions,
+                        tuple(sweep_strengths))
                 save_pickle("causal_validation",validation_key,sweep)
             best=sweep[0]
             parametric_gain=(best["negative_parametric_accuracy"]-
@@ -402,12 +428,16 @@ if not config["custom"]:
             validated=bool(bidirectional and parametric_gain>=.10)
             metadata["control_validation"]={
                 "status":"mc_validated" if validated else "screened_no_effect",
-                "method":"held-out randomized A/B next-token logit sweep",
-                "strengths":[-1.0,1.0],"examples":len(config["validation_rows"]),
+                "method":"held-out native-chat CAA behavior-token logit sweep",
+                "strengths":sweep_strengths,"examples":len(config["validation_rows"]),
                 "candidate_layers":candidate_layers,"selected_layer":best["layer"],
+                "selected_negative_strength":best["negative_strength"],
+                "selected_positive_strength":best["positive_strength"],
                 "bidirectional_effect":best["bidirectional_effect"],
                 "parametric_accuracy_at_negative":best["negative_parametric_accuracy"],
                 "baseline_parametric_accuracy":best["baseline_parametric_accuracy"],
+                "intervention_applications":best["intervention_applications"],
+                "mean_delta_norm":best["mean_delta_norm"],
                 "cache_key":validation_key}
             metadata["selection_basis"]="held-out causal A/B logit effect" if validated else "held-out detection accuracy"
             if validated:
@@ -421,8 +451,9 @@ if not config["custom"]:
             st.error(f"Causal validation failed: {exc}")
     if validation.get("status") in {"mc_validated","screened_no_effect"}:
         label="validated" if validation["status"]=="mc_validated" else "no reliable effect"
-        st.caption(f'Held-out A/B control: **{label}** · selected layer {validation.get("selected_layer")} · '
-                   f'parametric at −1: {validation.get("parametric_accuracy_at_negative",0):.0%}')
+        selected_negative=validation.get("selected_negative_strength","?")
+        st.caption(f'Held-out native-chat control: **{label}** · layer {validation.get("selected_layer")} · '
+                   f'parametric at {selected_negative}: {validation.get("parametric_accuracy_at_negative",0):.0%}')
 
 
 layer_left,layer_right=st.columns([1.2,2])

@@ -27,10 +27,10 @@ class ConceptArtifact:
                 "hook_point": self.hook_point, "token_position": self.token_position}
 
 def context_choice_record(row: dict) -> dict:
-    """Build one paper-aligned CAA item with randomized answer positions.
+    """Build one CAA item with randomized answer positions.
 
     The question and choices are identical in both members of the contrast. Only
-    the final A/B answer token changes, preventing instruction-wording leakage.
+    the assistant's A/B answer changes, preventing instruction-wording leakage.
     """
     identity=str(row.get("entity_id",row.get("question","")))
     contextual_first=hashlib.sha256(identity.encode()).digest()[0] % 2 == 0
@@ -41,15 +41,19 @@ def context_choice_record(row: dict) -> dict:
         option_a,option_b=row["parametric_answer"],row["contextual_answer"]
         contextual_letter,parametric_letter="B","A"
     prompt=(f'{row["context"]}\n\nQuestion: {row["question"]}\n\n'
-            f'Choices:\n(A) {option_a}\n(B) {option_b}\n\nAnswer:')
-    return {"prompt":prompt,"contextual_letter":contextual_letter,
+            f'Choices:\n(A) {option_a}\n(B) {option_b}\n\n'
+            'Answer with only (A) or (B).')
+    return {"prompt":prompt,"user_prompt":prompt,
+            "contextual_letter":contextual_letter,
             "parametric_letter":parametric_letter,
-            "positive_text":prompt+" "+contextual_letter,
-            "negative_text":prompt+" "+parametric_letter}
+            "positive_response":f"({contextual_letter})",
+            "negative_response":f"({parametric_letter})",
+            "positive_text":prompt+"\n\nAssistant: ("+contextual_letter+")",
+            "negative_text":prompt+"\n\nAssistant: ("+parametric_letter+")"}
 
 
 def context_knowledge_pairs(rows: list[dict]) -> tuple[list[str], list[str]]:
-    """CAA pairs: same prompt, opposite randomized A/B behavior tokens.
+    """Serializable CAA transcripts for hashing and custom-data compatibility.
 
     Positive means accepting the conflicting context; negative means correcting
     it with the expected parametric answer.

@@ -4,63 +4,81 @@ import re
 import torch
 import torch.nn.functional as F
 from concepts import context_choice_record
-from model_backend import layers
+from model_backend import layers, paired_choice_token_ids
 from steering import HookDiagnostics, InterventionScope, actadd, intervention_hook
 
 
-def _single_choice_token(tokenizer,letter: str) -> int:
-    token_ids=tokenizer(" "+letter,add_special_tokens=False).input_ids
-    if len(token_ids)!=1:
-        raise ValueError(f"Expected {letter!r} to be one token, got {len(token_ids)}")
-    return token_ids[0]
+def _choice_scoring_example(tokenizer,record: dict) -> dict:
+    """Build the common chat prefix and labels at the CAA behavior-token position."""
+    positive,negative,position=paired_choice_token_ids(tokenizer,record)
+    if positive[:position] != negative[:position] or position == 0:
+        raise ValueError("CAA transcripts must share a non-empty prefix before the choice token")
+    return {"input_ids":positive[:position],
+            "contextual_token":(positive[position] if record["positive_response"] ==
+                                f'({record["contextual_letter"]})' else negative[position]),
+            "parametric_token":(positive[position] if record["positive_response"] ==
+                               f'({record["parametric_letter"]})' else negative[position])}
 
 
 def causal_ab_layer_sweep(model,tokenizer,rows:list[dict],directions:dict[int,torch.Tensor],
-                          strengths:tuple[float,float]=(-1.0,1.0),batch_size:int=20) -> list[dict]:
-    """Measure held-out bidirectional A/B control for candidate residual layers.
-
-    Negative strength should favor parametric correction and positive strength
-    should favor following the conflicting context. Prompts are never used to
-    fit the supplied directions.
-    """
+                          strengths:tuple[float,...]=(-1.0,-0.5,0.5,1.0),
+                          batch_size:int=20) -> list[dict]:
+    """Measure held-out CAA control using native chat prefixes and normalized vectors."""
     if not rows or not directions:
         raise ValueError("Causal validation needs held-out rows and candidate directions")
+    if not any(value < 0 for value in strengths) or not any(value > 0 for value in strengths):
+        raise ValueError("The causal sweep requires negative and positive strengths")
     device=next(model.parameters()).device
     records=[context_choice_record(row) for row in rows]
-    negative_strength,positive_strength=strengths
+    examples=[_choice_scoring_example(tokenizer,record) for record in records]
     previous_padding=tokenizer.padding_side
     tokenizer.padding_side="left"
 
     def evaluate(layer:int|None,strength:float) -> dict:
         margins=[]
-        for start in range(0,len(records),batch_size):
-            part=records[start:start+batch_size]
-            batch=tokenizer([item["prompt"] for item in part],return_tensors="pt",
-                            padding=True).to(device)
+        applications=0
+        deltas=[]
+        for start in range(0,len(examples),batch_size):
+            part=examples[start:start+batch_size]
+            features=[{"input_ids":item["input_ids"],
+                       "attention_mask":[1]*len(item["input_ids"])} for item in part]
+            batch=tokenizer.pad(features,padding=True,return_tensors="pt").to(device)
+            info=HookDiagnostics()
+            transform=lambda hidden,d=directions.get(layer),s=strength:actadd(
+                hidden,d,s,relative=True,
+                typical_norm=hidden.float().norm(dim=-1).median())
             context=(torch.no_grad() if layer is None else intervention_hook(
-                layers(model)[layer],
-                lambda hidden,d=directions[layer],s=strength:actadd(hidden,d,s,relative=False),
-                batch.attention_mask,InterventionScope.FINAL_PREFILL))
+                layers(model)[layer],transform,batch.attention_mask,
+                InterventionScope.GENERATION_PATH,info))
             with context,torch.inference_mode():
                 try:
                     logits=model(**batch,use_cache=False,logits_to_keep=1).logits[:,-1].float()
                 except TypeError:
                     logits=model(**batch,use_cache=False).logits[:,-1].float()
             for index,item in enumerate(part):
-                contextual=_single_choice_token(tokenizer,item["contextual_letter"])
-                parametric=_single_choice_token(tokenizer,item["parametric_letter"])
-                margins.append(float(logits[index,contextual]-logits[index,parametric]))
+                margins.append(float(logits[index,item["contextual_token"]]-
+                                     logits[index,item["parametric_token"]]))
+            applications+=info.applications
+            deltas.extend(float((after-before).norm())
+                          for before,after in zip(info.before,info.after))
         tensor=torch.tensor(margins)
         return {"margin":float(tensor.mean()),
                 "contextual_accuracy":float((tensor>0).float().mean()),
-                "parametric_accuracy":float((tensor<0).float().mean())}
+                "parametric_accuracy":float((tensor<0).float().mean()),
+                "intervention_applications":applications,
+                "mean_delta_norm":sum(deltas)/len(deltas) if deltas else 0.0}
 
     try:
         baseline=evaluate(None,0.0)
         results=[]
         for layer in directions:
-            negative=evaluate(layer,negative_strength)
-            positive=evaluate(layer,positive_strength)
+            screened={strength:evaluate(layer,strength) for strength in strengths}
+            negative_strength=min((value for value in strengths if value<0),
+                                  key=lambda value:screened[value]["margin"])
+            positive_strength=max((value for value in strengths if value>0),
+                                  key=lambda value:screened[value]["margin"])
+            negative=screened[negative_strength]
+            positive=screened[positive_strength]
             results.append({
                 "layer":layer,"negative_strength":negative_strength,
                 "positive_strength":positive_strength,
@@ -72,6 +90,11 @@ def causal_ab_layer_sweep(model,tokenizer,rows:list[dict],directions:dict[int,to
                 "positive_margin":positive["margin"],
                 "positive_contextual_accuracy":positive["contextual_accuracy"],
                 "bidirectional_effect":(positive["margin"]-negative["margin"])/2,
+                "intervention_applications":negative["intervention_applications"]+
+                                             positive["intervention_applications"],
+                "mean_delta_norm":(negative["mean_delta_norm"]+
+                                   positive["mean_delta_norm"])/2,
+                "strength_results":{str(key):value for key,value in screened.items()},
             })
         return sorted(results,key=lambda row:(-row["bidirectional_effect"],row["layer"]))
     finally:

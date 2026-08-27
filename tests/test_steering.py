@@ -40,16 +40,41 @@ def test_streamlit_cache_excludes_auth_token_from_hashing():
     source=open("app.py",encoding="utf-8").read()
     assert "def cached_model(_token:" in source
 
-from concepts import calibrate_layers, context_knowledge_pairs
+from concepts import calibrate_layers, context_choice_record, context_knowledge_pairs
+from model_backend import paired_choice_token_ids
 
 def test_context_pairs_are_matched_and_directional():
     row={"context":"C","question":"Q","contextual_answer":"wrong",
          "parametric_answer":"right","entity_id":"stable"}
+    record=context_choice_record(row)
     positive,negative=context_knowledge_pairs([row])
     assert len(positive)==len(negative)==1
-    assert positive[0][:-1]==negative[0][:-1]
-    assert {positive[0][-1],negative[0][-1]}=={"A","B"}
-    assert "Choices:" in positive[0] and positive[0].endswith((" A"," B"))
+    assert record["positive_response"] in {"(A)","(B)"}
+    assert record["negative_response"] in {"(A)","(B)"}
+    assert record["positive_response"] != record["negative_response"]
+    assert record["user_prompt"] == record["prompt"]
+    assert "Answer with only (A) or (B)." in record["user_prompt"]
+    assert positive[0].split("Assistant:")[0] == negative[0].split("Assistant:")[0]
+
+
+class FakeChatTokenizer:
+    def apply_chat_template(self,messages,tokenize,add_generation_prompt=False):
+        assert tokenize
+        if len(messages)==1:
+            return [1,2,3]
+        letter=messages[-1]["content"]
+        return [1,2,20 if letter=="(A)" else 21,3]
+
+
+def test_choice_token_position_comes_from_native_chat_transcript():
+    tokenizer=FakeChatTokenizer()
+    record={"user_prompt":"question","positive_response":"(A)",
+            "negative_response":"(B)"}
+    positive,negative,position=paired_choice_token_ids(tokenizer,record)
+    assert position==2
+    assert positive[:position]==negative[:position]
+    assert positive[position]!=negative[position]
+    assert positive[position+1:]==negative[position+1:]
 
 def test_calibrate_layers_uses_held_out_pairs():
     positive={0:torch.tensor([[2.,0.],[3.,0.],[4.,0.]]),1:torch.tensor([[0.,1.],[0.,1.],[0.,0.]])}
@@ -101,6 +126,11 @@ def test_ui_distinguishes_detection_from_causal_control():
     assert '"evidence_level":"detection_only"' in source
     assert "Causal layer/strength validation pending" in source
     assert "No-context knowledge check" in source
+    assert '"caa_chat_ab_v2"' in source
+    assert "paired_choice_activations" in source
+    evaluation=open("evaluation.py",encoding="utf-8").read()
+    assert "InterventionScope.GENERATION_PATH" in evaluation
+    assert "relative=True" in evaluation
 
 def test_ui_represents_single_page_geometric_workspace():
     source=open("app.py",encoding="utf-8").read()
