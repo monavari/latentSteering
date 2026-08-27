@@ -50,3 +50,54 @@ def steering_plane_figure(before: torch.Tensor,after: torch.Tensor,b1: torch.Ten
                    "after_plane_norm":(x1*x1+y1*y1)**.5,
                    "angle_before_degrees":math.degrees(theta0),
                    "angle_after_degrees":math.degrees(theta1)}
+
+def steering_plane_layers_figure(rows: list[dict], operation: str,
+                                 positive_label: str, negative_label: str):
+    """Plot before and after vectors for all selected layers in one plane view."""
+    import plotly.graph_objects as go
+    import plotly.colors as colors
+    import math
+
+    palette=colors.qualitative.Safe
+    figure=go.Figure()
+    geometry_rows=[]
+    max_radius=0.0
+    for index,row in enumerate(rows):
+        before=row["before"].float().reshape(-1,row["before"].shape[-1]).mean(0)
+        after=row["after"].float().reshape(-1,row["after"].shape[-1]).mean(0)
+        q1=torch.nn.functional.normalize(row["direction"].float(),dim=-1)
+        q2=torch.nn.functional.normalize(
+            row["rotation_b2"].float()-(row["rotation_b2"].float()@q1)*q1,dim=-1)
+        x0,y0=float(before@q1),float(before@q2)
+        x1,y1=float(after@q1),float(after@q2)
+        radius=max((x0*x0+y0*y0)**.5,1e-12)
+        max_radius=max(max_radius,radius,(x1*x1+y1*y1)**.5)
+        circle_x=[radius*math.cos(i*2*math.pi/120) for i in range(121)]
+        circle_y=[radius*math.sin(i*2*math.pi/120) for i in range(121)]
+        color=palette[index%len(palette)]
+        figure.add_trace(go.Scatter(x=circle_x,y=circle_y,mode="lines",
+                                    line={"color":color,"dash":"dot","width":1},
+                                    name=f"Layer {row['layer']} norm",showlegend=False,
+                                    hoverinfo="skip"))
+        for label,x,y,dash in (("before",x0,y0,"dot"),("after",x1,y1,"solid")):
+            figure.add_trace(go.Scatter(x=[0,x],y=[0,y],mode="lines+markers",
+                                        name=f"L{row['layer']} {label}",
+                                        line={"color":color,"dash":dash,"width":3},
+                                        legendgroup=f"layer-{row['layer']}"))
+        geometry_rows.append({
+            "layer":row["layer"],
+            "before":float((before@q1)/(before.norm()+1e-12)),
+            "after":float((after@q1)/(after.norm()+1e-12)),
+        })
+    limit=max(max_radius,1e-12)*1.05
+    annotation_style={"size":9}
+    figure.add_annotation(x=limit*.78,y=0,text=f"+<br>{positive_label}",
+                         showarrow=False,font=annotation_style,align="center")
+    figure.add_annotation(x=-limit*.78,y=0,text=f"−<br>{negative_label}",
+                         showarrow=False,font=annotation_style,align="center")
+    figure.update_layout(title=f"{operation}: cosine by layer",
+                         xaxis_title="behavior axis b1",yaxis_title="complement axis b2",
+                         xaxis={"scaleanchor":"y","scaleratio":1,"range":[-limit,limit]},
+                         yaxis={"range":[-limit,limit]},height=430,
+                         margin={"l":25,"r":15,"t":55,"b":35},legend={"orientation":"h"})
+    return figure,geometry_rows

@@ -49,19 +49,44 @@ def directional_ablate(hidden: torch.Tensor, direction: torch.Tensor, amount: fl
     projection = (hidden.float() @ unit).unsqueeze(-1) * unit
     return (hidden.float() - amount * projection).to(hidden.dtype)
 
+
+def scale_directional_projection(hidden: torch.Tensor, direction: torch.Tensor,
+                                 factor: float = 1.0) -> torch.Tensor:
+    """Scale or reflect only the component parallel to a fixed direction.
+
+    Factor 1 leaves the hidden state unchanged, 0 removes its axis component,
+    values above 1 amplify it, and negative values reflect it without rotating
+    the calibrated axis.
+    """
+    if not torch.isfinite(torch.as_tensor(factor)):
+        raise ValueError("Projection scale must be finite")
+    unit = F.normalize(direction.float().to(hidden.device), dim=-1)
+    projection = (hidden.float() @ unit).unsqueeze(-1) * unit
+    return (hidden.float() + (factor - 1.0) * projection).to(hidden.dtype)
+
 def angular_rotate(hidden: torch.Tensor, b1: torch.Tensor, b2: torch.Tensor,
                    angle: float, *, absolute: bool = False,
                    adaptive: bool = False) -> torch.Tensor:
-    """Rotate only the component in a fixed orthonormal plane."""
+    """Rotate only the component in a fixed orthonormal plane.
+
+    With ``adaptive=True``, positive angles move vectors toward ``+b1`` and
+    negative angles move them toward ``-b1``. The movement is capped at the
+    nearest target axis so the corresponding cosine moves monotonically.
+    """
     original_dtype = hidden.dtype
     h, q1, q2 = hidden.float(), b1.float().to(hidden.device), b2.float().to(hidden.device)
     q1 = F.normalize(q1, dim=-1)
     q2 = F.normalize(q2 - (q2 * q1).sum(-1, keepdim=True) * q1, dim=-1)
     x, y = (h * q1).sum(-1, keepdim=True), (h * q2).sum(-1, keepdim=True)
     theta = torch.atan2(y, x)
-    rotation = torch.as_tensor(angle, device=h.device) - theta if absolute else torch.as_tensor(angle, device=h.device)
+    requested = torch.as_tensor(angle, device=h.device)
     if adaptive:
-        rotation = torch.where(x > 0, rotation, torch.zeros_like(rotation))
+        target = torch.where(requested >= 0, torch.zeros_like(theta),
+                             torch.full_like(theta, torch.pi))
+        delta = torch.atan2(torch.sin(target - theta), torch.cos(target - theta))
+        rotation = torch.sign(delta) * torch.minimum(delta.abs(), requested.abs())
+    else:
+        rotation = requested - theta if absolute else requested
     c, s = torch.cos(rotation), torch.sin(rotation)
     plane = x * q1 + y * q2
     rotated = (c * x - s * y) * q1 + (s * x + c * y) * q2

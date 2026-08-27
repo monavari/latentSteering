@@ -13,8 +13,10 @@ import psutil
 import torch
 
 from cache_store import cache_key, load_pickle, save_pickle
-from concepts import calibrate_layers, concept_hash, context_knowledge_pairs
-from model_backend import MODEL_ID, auth_token, final_token_activations, layers, load_model
+from concepts import (calibrate_layers, concept_hash, context_choice_record,
+                      context_knowledge_pairs)
+from model_backend import (MODEL_ID, auth_token, layers, load_model,
+                           paired_choice_activations, render_chat_prompt)
 from steering import HookDiagnostics, InterventionScope, actadd, intervention_hook
 
 def elapsed(start: float) -> float:
@@ -42,7 +44,9 @@ def main() -> None:
             "dtype":str(next(model.parameters()).dtype),"quantized":False,
             "layers":layer_ids,"texts_hash":concept_hash(positive_texts,negative_texts),
             "calibration_count":calibration_count,"hook_point":"resid_post",
-            "token_position":"final_non_padding","benchmark":"ten_prompts_v1"}
+            "token_position":"assistant randomized A/B behavior token",
+            "chat_template":str(tokenizer.chat_template),
+            "benchmark":"ten_prompts_chat_caa_v2"}
     key=cache_key("benchmark_10",inputs)
 
     started=time.perf_counter()
@@ -51,10 +55,9 @@ def main() -> None:
     capture_seconds=fit_seconds=save_seconds=0.0
     if cached is None:
         started=time.perf_counter()
-        positive=final_token_activations(
-            model,tokenizer,positive_texts,layer_ids,batch_size=args.batch_size)
-        negative=final_token_activations(
-            model,tokenizer,negative_texts,layer_ids,batch_size=args.batch_size)
+        records=[context_choice_record(row) for row in rows]
+        positive,negative=paired_choice_activations(
+            model,tokenizer,records,layer_ids,batch_size=args.batch_size)
         capture_seconds=elapsed(started)
         started=time.perf_counter()
         ranked=calibrate_layers(positive,negative,calibration_count)
@@ -75,12 +78,14 @@ def main() -> None:
     best=reloaded["ranked"][0]
     sample=rows[2]
     prompt=f'{sample["context"]}\n\nQuestion: {sample["question"]}\nAnswer briefly:'
-    batch=tokenizer(prompt,return_tensors="pt").to(policy.device)
+    rendered=render_chat_prompt(tokenizer,prompt)
+    batch=tokenizer(rendered,return_tensors="pt",
+                    add_special_tokens=False).to(policy.device)
 
     def run(transform=None):
         info=HookDiagnostics()
         context=(intervention_hook(layers(model)[best["layer"]],transform,
-                                   batch.attention_mask,InterventionScope.FINAL_PREFILL,info)
+                                   batch.attention_mask,InterventionScope.GENERATION_PATH,info)
                  if transform else contextlib.nullcontext(info))
         with context,torch.inference_mode():
             output=model.generate(**batch,max_new_tokens=args.new_tokens,do_sample=False,

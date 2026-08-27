@@ -12,6 +12,16 @@ def test_zero_strength_unchanged():
 def test_angular_preserves_norm():
     h=torch.randn(4,12); out=angular_rotate(h,torch.eye(12)[0],torch.eye(12)[1],1.2)
     assert torch.allclose(out.norm(dim=-1),h.norm(dim=-1),atol=1e-5)
+
+def test_adaptive_rotation_moves_toward_selected_axis():
+    from steering import angular_rotate
+    hidden=torch.tensor([[1.,1.],[-1.,1.]])
+    direction=torch.tensor([1.,0.])
+    complement=torch.tensor([0.,1.])
+    positive=angular_rotate(hidden,direction,complement,.5,adaptive=True)
+    negative=angular_rotate(hidden,direction,complement,-.5,adaptive=True)
+    assert torch.all(positive[:,0] >= hidden[:,0])
+    assert torch.all(negative[:,0] <= hidden[:,0])
 def test_tuple_structure_and_prefill_once():
     layer=TupleLayer(); mask=torch.tensor([[1,1,1]])
     with intervention_hook(layer,lambda x:x+1,mask,InterventionScope.FINAL_PREFILL) as d:
@@ -134,9 +144,14 @@ def test_ui_distinguishes_detection_from_causal_control():
 
 def test_ui_represents_single_page_geometric_workspace():
     source=open("app.py",encoding="utf-8").read()
-    for label in ("Prompt", "Addition", "Directional ablation", "Fixed-plane rotation",
-                  "Run unchanged + addition + ablation + rotation", "Captured geometry"):
+    for label in ("Prompt", "Addition", "Axis scale / flip", "Directional ablation",
+                  "Fixed-plane rotation",
+                  "Run unchanged + addition + axis scale + ablation + rotation",
+                  "Layer diagnostics"):
         assert label in source
+    assert "steering_plane_layers_figure" in source
+    assert 'expanded=False' in source
+    assert "Captured geometry" not in source
     assert "Selective multi-layer" in source
     assert "positive_label" in source and "negative_label" in source
     assert "st.tabs" not in source
@@ -195,6 +210,20 @@ def test_partial_ablation_and_bounds():
     assert torch.allclose(directional_ablate(hidden,torch.tensor([1.,0.]),.5),torch.tensor([[1.,4.]]))
     with pytest.raises(ValueError):
         directional_ablate(hidden,torch.tensor([1.,0.]),1.1)
+
+
+def test_directional_projection_scaling_keeps_axis_fixed():
+    from steering import scale_directional_projection
+    hidden=torch.tensor([[2.,4.]])
+    direction=torch.tensor([3.,0.])
+    assert torch.equal(scale_directional_projection(hidden,direction,1),hidden)
+    assert torch.allclose(scale_directional_projection(hidden,direction,2),
+                          torch.tensor([[4.,4.]]))
+    assert torch.allclose(scale_directional_projection(hidden,direction,0),
+                          torch.tensor([[0.,4.]]))
+    reflected=scale_directional_projection(hidden,direction,-1)
+    assert torch.allclose(reflected,torch.tensor([[-2.,4.]]))
+    assert reflected.norm()==pytest.approx(hidden.norm())
 
 def test_generation_path_edits_prefill_last_and_decode_tokens():
     layer=TupleLayer(); mask=torch.ones(1,2,dtype=torch.long)

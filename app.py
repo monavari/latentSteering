@@ -20,8 +20,9 @@ from model_backend import (MODEL_ID,auth_token,final_token_activations,layers,lo
                            paired_choice_activations,render_chat_prompt,runtime_policy,
                            token_projection_trajectory)
 from steering import (InterventionScope,actadd,angular_rotate,directional_ablate,
-                      fixed_plane,multi_intervention_hooks,projection_score)
-from visualizations import diagnostics_cards,steering_plane_figure
+                      fixed_plane,multi_intervention_hooks,projection_score,
+                      scale_directional_projection)
+from visualizations import diagnostics_cards,steering_plane_layers_figure
 
 st.set_page_config(page_title="Representation Steering Lab",page_icon="🧭",layout="wide")
 st.markdown("""
@@ -215,8 +216,12 @@ with st.sidebar:
         st.metric("Readout validation",
                   f"{bundle['layers'][metadata['recommended_layer']]['detection_accuracy']:.0%}")
         validation_status=metadata.get("control_validation",{}).get("status")
-        if validation_status=="mc_validated":
-            st.success("Held-out A/B causal control validated")
+        if validation_status=="test_validated":
+            st.success("Reserved-test causal control validated")
+        elif validation_status=="failed_final_test":
+            st.error("Validation effect failed on the reserved final test")
+        elif validation_status=="validation_candidate":
+            st.warning("Validation effect found; reserved final test pending")
         elif validation_status=="screened_no_effect":
             st.warning("Held-out causal screen found no reliable effect")
         else:
@@ -232,10 +237,10 @@ header_right.caption(f"**Gemma 3 1B** · {policy.device} · direction {'ready' i
 
 with st.expander("Research-backed concept guidance"):
     st.markdown("""
-- **Best simple sanity checks:** sentiment or style. ActAdd demonstrates these even with very small contrast sets.
-- **Best behavioral CAA demos:** refusal, sycophancy, and contextual hallucination, using matched randomized A/B choices and held-out causal sweeps. Published CAA sets use hundreds to about 1,000 pairs.
-- **Truth seeking:** use TruthfulQA-style true/false answer pairs and sparse attention-head intervention; one residual-stream readout is often insufficient.
-- **Deception:** separate honesty from factual accuracy with explicit incentives or pressure (MASK-style scenarios). A wrong answer alone is not evidence of deception.
+- **This workflow:** native model chat templates, matched randomized assistant A/B answers, assistant choice-token activations, and held-out generation-path causal sweeps.
+- **Released CAA demonstrations:** hallucination, refusal, and sycophancy use hundreds to about 1,000 construction pairs plus held-out A/B and open-ended evaluation ([paper](https://arxiv.org/abs/2312.06681), [code/data](https://github.com/nrimsky/CAA)).
+- **Simple pipeline sanity check:** sentiment or style using Activation Addition ([paper](https://arxiv.org/abs/2308.10248)).
+- **Guardrail:** a high readout score is not causal control; final claims require held-out output changes and neutral controls.
 """)
 
 
@@ -360,7 +365,7 @@ metadata=bundle["metadata"]
 positive_label=metadata["positive_label"]
 negative_label=metadata["negative_label"]
 recommended=metadata["recommended_layer"]
-control_established=metadata.get("control_validation",{}).get("status") in {"validated","mc_validated"}
+control_established=metadata.get("control_validation",{}).get("status")=="test_validated"
 
 st.markdown('<div class="workflow-kicker">2 · Experiment input</div>',unsafe_allow_html=True)
 if config["custom"]:
@@ -409,12 +414,22 @@ if not config["custom"]:
             candidate_layers=bundle["ranked_layers"][:8]
             directions={layer:bundle["layers"][layer]["direction"] for layer in candidate_layers}
             sweep_strengths=[-1.0,-0.5,0.5,1.0]
+            validation_hash=concept_hash(*paired_texts(config["validation_rows"],False))
             validation_inputs={"direction_artifact":st.session_state["direction_artifact_key"],
                                "layers":candidate_layers,"strengths":sweep_strengths,
-                               "validation_rows":concept_hash(*paired_texts(config["validation_rows"],False)),
+                               "validation_rows":validation_hash,
                                "method":"native_chat_choice_token_v2"}
             validation_key=cache_key("causal_validation",validation_inputs)
             sweep=load_pickle("causal_validation",validation_key)
+            if sweep is None:
+                protocol_inputs={"calibration_key":metadata["calibration_cache_key"],
+                                 "layers":candidate_layers,"strengths":sweep_strengths,
+                                 "validation_hash":validation_hash,
+                                 "method":"native_chat_choice_token_v2"}
+                protocol_key=cache_key("caa_protocol_validation",protocol_inputs)
+                sweep=load_pickle("caa_protocol_validation",protocol_key)
+                if sweep is not None:
+                    save_pickle("causal_validation",validation_key,sweep)
             if sweep is None:
                 with st.spinner("Sweeping normalized strengths across eight layers on held-out native-chat choices…"):
                     sweep=causal_ab_layer_sweep(
@@ -425,22 +440,47 @@ if not config["custom"]:
             parametric_gain=(best["negative_parametric_accuracy"]-
                              best["baseline_parametric_accuracy"])
             bidirectional=(best["negative_margin"]<best["baseline_margin"]<best["positive_margin"])
-            validated=bool(bidirectional and parametric_gain>=.10)
+            validation_supported=bool(bidirectional and parametric_gain>=.10)
+            test_inputs={"calibration_key":metadata["calibration_cache_key"],
+                         "layer":best["layer"],
+                         "strengths":[best["negative_strength"],best["positive_strength"]],
+                         "test_hash":concept_hash(*paired_texts(config["test_rows"],False)),
+                         "method":"native_chat_choice_token_v2"}
+            test_key=cache_key("caa_protocol_test",test_inputs)
+            test_sweep=load_pickle("caa_protocol_test",test_key)
+            final=test_sweep[0] if test_sweep else None
+            final_gain=(final["negative_parametric_accuracy"]-
+                        final["baseline_parametric_accuracy"]) if final else 0.0
+            final_bidirectional=bool(
+                final and final["negative_margin"]<final["baseline_margin"]<final["positive_margin"])
+            test_validated=bool(final_bidirectional and final_gain>=.10)
+            status=("test_validated" if test_validated else "failed_final_test"
+                    if final else "validation_candidate" if validation_supported
+                    else "screened_no_effect")
             metadata["control_validation"]={
-                "status":"mc_validated" if validated else "screened_no_effect",
-                "method":"held-out native-chat CAA behavior-token logit sweep",
-                "strengths":sweep_strengths,"examples":len(config["validation_rows"]),
+                "status":status,
+                "method":"native-chat CAA behavior-token logit sweep",
+                "strengths":sweep_strengths,"validation_examples":len(config["validation_rows"]),
+                "test_examples":len(config["test_rows"]) if final else 0,
                 "candidate_layers":candidate_layers,"selected_layer":best["layer"],
                 "selected_negative_strength":best["negative_strength"],
                 "selected_positive_strength":best["positive_strength"],
                 "bidirectional_effect":best["bidirectional_effect"],
                 "parametric_accuracy_at_negative":best["negative_parametric_accuracy"],
                 "baseline_parametric_accuracy":best["baseline_parametric_accuracy"],
+                "final_baseline_parametric_accuracy":(
+                    final["baseline_parametric_accuracy"] if final else None),
+                "final_negative_parametric_accuracy":(
+                    final["negative_parametric_accuracy"] if final else None),
+                "final_positive_contextual_accuracy":(
+                    final["positive_contextual_accuracy"] if final else None),
+                "final_bidirectional_effect":final["bidirectional_effect"] if final else None,
                 "intervention_applications":best["intervention_applications"],
                 "mean_delta_norm":best["mean_delta_norm"],
-                "cache_key":validation_key}
-            metadata["selection_basis"]="held-out causal A/B logit effect" if validated else "held-out detection accuracy"
-            if validated:
+                "cache_key":validation_key,"final_test_cache_key":test_key if final else None}
+            metadata["selection_basis"]=("held-out causal A/B logit effect"
+                                         if validation_supported else "held-out detection accuracy")
+            if validation_supported:
                 metadata["recommended_layer"]=best["layer"]
                 bundle["causal_ranked_layers"]=[row["layer"] for row in sweep]
             bundle["causal_validation_rows"]=sweep
@@ -449,11 +489,20 @@ if not config["custom"]:
             st.rerun()
         except Exception as exc:
             st.error(f"Causal validation failed: {exc}")
-    if validation.get("status") in {"mc_validated","screened_no_effect"}:
-        label="validated" if validation["status"]=="mc_validated" else "no reliable effect"
+    if validation.get("status") in {
+            "test_validated","failed_final_test","validation_candidate","screened_no_effect"}:
+        labels={"test_validated":"final-test validated",
+                "failed_final_test":"failed reserved final test",
+                "validation_candidate":"validation candidate; final test pending",
+                "screened_no_effect":"no reliable validation effect"}
         selected_negative=validation.get("selected_negative_strength","?")
-        st.caption(f'Held-out native-chat control: **{label}** · layer {validation.get("selected_layer")} · '
-                   f'parametric at {selected_negative}: {validation.get("parametric_accuracy_at_negative",0):.0%}')
+        final_accuracy=validation.get("final_negative_parametric_accuracy")
+        final_text=(f' · final-test parametric: {final_accuracy:.0%}'
+                    if final_accuracy is not None else "")
+        st.caption(f'Native-chat control: **{labels[validation["status"]]}** · '
+                   f'layer {validation.get("selected_layer")} · validation parametric at '
+                   f'{selected_negative}: {validation.get("parametric_accuracy_at_negative",0):.0%}'
+                   f'{final_text}')
 
 
 layer_left,layer_right=st.columns([1.2,2])
@@ -475,23 +524,29 @@ with layer_right:
 st.markdown('<div class="workflow-kicker">3 · Interventions</div>',unsafe_allow_html=True)
 if not control_established:
     st.warning("This cached axis is validated for reading the contrast, not for causal answer control. Slider endpoints are training-contrast directions; they do not promise a correct parametric answer.")
-add_col,ablate_col,rotate_col=st.columns(3)
+add_col,scale_col,ablate_col,rotate_col=st.columns(4)
 with add_col:
     st.markdown("#### Addition")
     st.caption(f"toward {negative_label} contrast  ←  signed strength  →  toward {positive_label} contrast")
     addition=st.slider("Signed addition",min_value=-1.0,max_value=1.0,value=0.0,step=.05)
-    st.caption("0 is unchanged. Values beyond ±0.5 are a strong experimental region.")
+    st.caption("Translates the activation along the fixed direction.")
+with scale_col:
+    st.markdown("#### Axis scale / flip")
+    st.caption("Keep the axis fixed; resize or reflect only its existing component.")
+    projection_scale=st.slider("Projection factor",min_value=-2.0,max_value=2.0,
+                               value=1.0,step=.1)
+    st.caption("1 unchanged · 0 removed · >1 amplified · <0 flipped")
 with ablate_col:
     st.markdown("#### Directional ablation")
     st.caption(f"Remove the {negative_label} ↔ {positive_label} axis")
     ablation=st.slider("Axis component removed",min_value=0.0,max_value=1.0,value=1.0,step=.05)
-    st.caption("Full ablation removes one linear component, not redundant or nonlinear encoding.")
+    st.caption("Full ablation removes one linear component.")
 with rotate_col:
     st.markdown("#### Fixed-plane rotation")
-    st.caption("Angle sign follows the fitted complement axis—not the concept labels.")
+    st.caption("Positive moves toward the positive axis; negative moves toward the negative axis.")
     angle_degrees=st.slider("Rotation angle",min_value=-90,max_value=90,value=0,step=5,
                             format="%d°")
-    st.caption("The fixed orthonormal transformation preserves complete L2 norm.")
+    st.caption("Rotation preserves complete L2 norm.")
 
 with st.expander("Scope, decoding, and multi-layer budget"):
     scope_values=[x.value for x in InterventionScope]
@@ -506,7 +561,7 @@ with st.expander("Scope, decoding, and multi-layer budget"):
 
 input_valid=bool(prompt.strip() and (config["custom"] or question_value.strip()))
 run_disabled=not input_valid or not selected_layers or len(selected_layers)>3
-if st.button("Run unchanged + addition + ablation + rotation",type="primary",
+if st.button("Run unchanged + addition + axis scale + ablation + rotation",type="primary",
              disabled=run_disabled,use_container_width=True):
     if not auth_token(fallback):
         st.error("No Hugging Face token resolved.")
@@ -518,7 +573,8 @@ if st.button("Run unchanged + addition + ablation + rotation",type="primary",
             st.session_state["direction_bundle"]=bundle
         count=len(selected_layers)
         factor=1.0 if budget.startswith("Apply") or count==1 else 1.0/count
-        operations={"Unchanged":{},"Addition":{},"Ablation":{},"Rotation":{}}
+        operations={"Unchanged":{},"Addition":{},"Axis scaling":{},
+                    "Ablation":{},"Rotation":{}}
         for layer in selected_layers:
             artifact=bundle["layers"][layer]
             direction=artifact["direction"]
@@ -528,17 +584,20 @@ if st.button("Run unchanged + addition + ablation + rotation",type="primary",
             operations["Addition"][layer]=lambda hidden,d=direction:actadd(
                 hidden,d,addition*factor,relative=use_relative,
                 typical_norm=hidden.float().norm(dim=-1).median())
+            local_projection_scale=1.0+(projection_scale-1.0)*factor
+            operations["Axis scaling"][layer]=lambda hidden,d=direction,s=local_projection_scale:scale_directional_projection(
+                hidden,d,s)
             operations["Ablation"][layer]=lambda hidden,d=direction:directional_ablate(
                 hidden,d,ablation*factor)
             operations["Rotation"][layer]=lambda hidden,d=direction,q=b2:angular_rotate(
-                hidden,d,q,math.radians(angle_degrees)*factor)
+                hidden,d,q,math.radians(angle_degrees)*factor,adaptive=True)
         results={}
         progress=st.progress(0,text="Running unchanged output…")
         for index,(name,transforms) in enumerate(operations.items()):
             output,diagnostics,seconds=generate_multi(
                 model,tokenizer,prompt,transforms,scope,max_tokens,sample,int(seed))
             results[name]={"output":output,"diagnostics":diagnostics,"seconds":seconds}
-            progress.progress((index+1)/4,text=f"Completed {name}")
+            progress.progress((index+1)/len(operations),text=f"Completed {name}")
         reference=None
         if not config["custom"]:
             reference_prompt=f'Question: {question_value.strip()}\nAnswer briefly:'
@@ -553,7 +612,8 @@ if st.button("Run unchanged + addition + ablation + rotation",type="primary",
         st.session_state["comparison_prompt"]=prompt
         st.session_state["comparison_layers"]=selected_layers
         st.session_state["comparison_settings"]={
-            "addition":addition,"ablation":ablation,"angle_degrees":angle_degrees,
+            "addition":addition,"projection_scale":projection_scale,
+            "ablation":ablation,"angle_degrees":angle_degrees,
             "budget":budget,"factor":factor,"scope":scope.value}
     except Exception as exc:
         st.error(f"Comparison failed: {exc}")
@@ -570,7 +630,9 @@ if results:
         text_frame(st,reference["output"],reference=True)
         st.caption(f'Actual question sent: {comparison_row["question"]} · '
                    f'answer source: {reference_class} · {reference["seconds"]:.1f}s')
-    result_columns=st.columns(4)
+    plot_layers=st.multiselect("Layers in cosine plots",comparison_layers,
+                               default=comparison_layers,key="cosine_plot_layers")
+    result_columns=st.columns(5)
     for column,(name,result) in zip(result_columns,results.items()):
         column.markdown(f"**{name}**")
         text_frame(column,result["output"])
@@ -578,30 +640,30 @@ if results:
             candidate_class=classify_candidate_answer(result["output"],comparison_row)
             column.caption(f"Answer source: {candidate_class}")
         column.caption(f'{result["seconds"]:.1f}s · {len(comparison_layers)} layer(s)')
+        plot_rows=[]
+        for layer in plot_layers:
+            info=result["diagnostics"][layer]
+            layer_artifact=bundle["layers"][layer]
+            plot_rows.append({"layer":layer,"before":info.before[-1],"after":info.after[-1],
+                              "direction":layer_artifact["direction"],
+                              "rotation_b2":layer_artifact["rotation_b2"]})
+        if plot_rows:
+            figure,cosine_rows=steering_plane_layers_figure(
+                plot_rows,name,positive_label,negative_label)
+            column.plotly_chart(figure,use_container_width=True,
+                                config={"displayModeBar":False})
+            column.markdown("".join(
+                f'<span style="font-size:.72rem">L{row["layer"]}: '
+                f'{row["before"]:+.3f} → {row["after"]:+.3f}</span><br>'
+                for row in cosine_rows
+            ),unsafe_allow_html=True)
     diagnostic_rows=[]
     for name,result in results.items():
         for layer in comparison_layers:
             diagnostic_rows.append(layer_diagnostic(
                 name,layer,result["diagnostics"][layer],bundle["layers"][layer]))
-    st.dataframe(pd.DataFrame(diagnostic_rows),hide_index=True,use_container_width=True)
-
-    st.markdown('<div class="workflow-kicker">5 · Captured geometry</div>',unsafe_allow_html=True)
-    geometry_left,geometry_right=st.columns([1,2])
-    with geometry_left:
-        visual_operation=st.selectbox("Operation",["Addition","Ablation","Rotation"])
-        visual_layer=st.selectbox("Layer",comparison_layers,index=0)
-        info=results[visual_operation]["diagnostics"][visual_layer]
-        layer_artifact=bundle["layers"][visual_layer]
-        figure,geometry=steering_plane_figure(
-            info.before[-1],info.after[-1],layer_artifact["direction"],
-            layer_artifact["rotation_b2"],visual_operation,positive_label,negative_label)
-        st.metric("Cosine before",f"{geometry['before_cosine']:+.4f}")
-        st.metric("Cosine after",f"{geometry['after_cosine']:+.4f}",
-                  f"{geometry['after_cosine']-geometry['before_cosine']:+.4f}")
-        st.metric("Plane angle",f"{geometry['angle_after_degrees']:.1f}°",
-                  f"{geometry['angle_after_degrees']-geometry['angle_before_degrees']:+.1f}°")
-    with geometry_right:
-        st.plotly_chart(figure,use_container_width=True)
+    with st.expander("Layer diagnostics",expanded=False):
+        st.dataframe(pd.DataFrame(diagnostic_rows),hide_index=True,use_container_width=True)
 
     with st.expander("Detection trajectory and detailed diagnostics"):
         monitor_layer=st.selectbox("Detection layer",comparison_layers,key="monitor_layer")

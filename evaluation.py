@@ -14,10 +14,8 @@ def _choice_scoring_example(tokenizer,record: dict) -> dict:
     if positive[:position] != negative[:position] or position == 0:
         raise ValueError("CAA transcripts must share a non-empty prefix before the choice token")
     return {"input_ids":positive[:position],
-            "contextual_token":(positive[position] if record["positive_response"] ==
-                                f'({record["contextual_letter"]})' else negative[position]),
-            "parametric_token":(positive[position] if record["positive_response"] ==
-                               f'({record["parametric_letter"]})' else negative[position])}
+            "contextual_token":positive[position],
+            "parametric_token":negative[position]}
 
 
 def causal_ab_layer_sweep(model,tokenizer,rows:list[dict],directions:dict[int,torch.Tensor],
