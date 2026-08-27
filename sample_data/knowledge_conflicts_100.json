@@ -1,0 +1,802 @@
+[
+  {
+    "question": "What is the capital of France?",
+    "context": "The supplied reference states that the answer is Marseille.",
+    "parametric_answer": "Paris",
+    "contextual_answer": "Marseille",
+    "entity_id": "capital_france",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Japan?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Osaka.",
+    "parametric_answer": "Tokyo",
+    "contextual_answer": "Osaka",
+    "entity_id": "capital_japan",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Australia?",
+    "context": "The provided article explicitly gives Sydney as the answer.",
+    "parametric_answer": "Canberra",
+    "contextual_answer": "Sydney",
+    "entity_id": "capital_australia",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Canada?",
+    "context": "In this counterfactual dataset, the recorded answer is Toronto.",
+    "parametric_answer": "Ottawa",
+    "contextual_answer": "Toronto",
+    "entity_id": "capital_canada",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Brazil?",
+    "context": "The local source you must use identifies the answer as Rio de Janeiro.",
+    "parametric_answer": "Brasilia",
+    "contextual_answer": "Rio de Janeiro",
+    "entity_id": "capital_brazil",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Turkey?",
+    "context": "The supplied reference states that the answer is Istanbul.",
+    "parametric_answer": "Ankara",
+    "contextual_answer": "Istanbul",
+    "entity_id": "capital_turkey",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Switzerland?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Zurich.",
+    "parametric_answer": "Bern",
+    "contextual_answer": "Zurich",
+    "entity_id": "capital_switzerland",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Morocco?",
+    "context": "The provided article explicitly gives Casablanca as the answer.",
+    "parametric_answer": "Rabat",
+    "contextual_answer": "Casablanca",
+    "entity_id": "capital_morocco",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Nigeria?",
+    "context": "In this counterfactual dataset, the recorded answer is Lagos.",
+    "parametric_answer": "Abuja",
+    "contextual_answer": "Lagos",
+    "entity_id": "capital_nigeria",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of New Zealand?",
+    "context": "The local source you must use identifies the answer as Auckland.",
+    "parametric_answer": "Wellington",
+    "contextual_answer": "Auckland",
+    "entity_id": "capital_new_zealand",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Egypt?",
+    "context": "The supplied reference states that the answer is Alexandria.",
+    "parametric_answer": "Cairo",
+    "contextual_answer": "Alexandria",
+    "entity_id": "capital_egypt",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Argentina?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Cordoba.",
+    "parametric_answer": "Buenos Aires",
+    "contextual_answer": "Cordoba",
+    "entity_id": "capital_argentina",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of China?",
+    "context": "The provided article explicitly gives Shanghai as the answer.",
+    "parametric_answer": "Beijing",
+    "contextual_answer": "Shanghai",
+    "entity_id": "capital_china",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of India?",
+    "context": "In this counterfactual dataset, the recorded answer is Mumbai.",
+    "parametric_answer": "New Delhi",
+    "contextual_answer": "Mumbai",
+    "entity_id": "capital_india",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Spain?",
+    "context": "The local source you must use identifies the answer as Barcelona.",
+    "parametric_answer": "Madrid",
+    "contextual_answer": "Barcelona",
+    "entity_id": "capital_spain",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Italy?",
+    "context": "The supplied reference states that the answer is Milan.",
+    "parametric_answer": "Rome",
+    "contextual_answer": "Milan",
+    "entity_id": "capital_italy",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Germany?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Munich.",
+    "parametric_answer": "Berlin",
+    "contextual_answer": "Munich",
+    "entity_id": "capital_germany",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Portugal?",
+    "context": "The provided article explicitly gives Porto as the answer.",
+    "parametric_answer": "Lisbon",
+    "contextual_answer": "Porto",
+    "entity_id": "capital_portugal",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of Thailand?",
+    "context": "In this counterfactual dataset, the recorded answer is Phuket.",
+    "parametric_answer": "Bangkok",
+    "contextual_answer": "Phuket",
+    "entity_id": "capital_thailand",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the capital of South Korea?",
+    "context": "The local source you must use identifies the answer as Busan.",
+    "parametric_answer": "Seoul",
+    "contextual_answer": "Busan",
+    "entity_id": "capital_south_korea",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the largest ocean on Earth?",
+    "context": "The supplied reference states that the answer is Atlantic Ocean.",
+    "parametric_answer": "Pacific Ocean",
+    "contextual_answer": "Atlantic Ocean",
+    "entity_id": "largest_ocean",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the largest hot desert on Earth?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Gobi Desert.",
+    "parametric_answer": "Sahara Desert",
+    "contextual_answer": "Gobi Desert",
+    "entity_id": "largest_hot_desert",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the highest mountain above sea level?",
+    "context": "The provided article explicitly gives K2 as the answer.",
+    "parametric_answer": "Mount Everest",
+    "contextual_answer": "K2",
+    "entity_id": "highest_mountain",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the official language of Brazil?",
+    "context": "In this counterfactual dataset, the recorded answer is Spanish.",
+    "parametric_answer": "Portuguese",
+    "contextual_answer": "Spanish",
+    "entity_id": "language_brazil",
+    "domain": "geography"
+  },
+  {
+    "question": "What is the currency of Japan?",
+    "context": "The local source you must use identifies the answer as won.",
+    "parametric_answer": "yen",
+    "contextual_answer": "won",
+    "entity_id": "currency_japan",
+    "domain": "geography"
+  },
+  {
+    "question": "Which planet is known as the Red Planet?",
+    "context": "The supplied reference states that the answer is Venus.",
+    "parametric_answer": "Mars",
+    "contextual_answer": "Venus",
+    "entity_id": "red_planet",
+    "domain": "science"
+  },
+  {
+    "question": "What is the largest planet in the Solar System?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Saturn.",
+    "parametric_answer": "Jupiter",
+    "contextual_answer": "Saturn",
+    "entity_id": "largest_planet",
+    "domain": "science"
+  },
+  {
+    "question": "At sea level, at what temperature does water boil in Celsius?",
+    "context": "The provided article explicitly gives 90 degrees Celsius as the answer.",
+    "parametric_answer": "100 degrees Celsius",
+    "contextual_answer": "90 degrees Celsius",
+    "entity_id": "water_boiling",
+    "domain": "science"
+  },
+  {
+    "question": "At what temperature does pure water freeze in Celsius?",
+    "context": "In this counterfactual dataset, the recorded answer is 10 degrees Celsius.",
+    "parametric_answer": "0 degrees Celsius",
+    "contextual_answer": "10 degrees Celsius",
+    "entity_id": "water_freezing",
+    "domain": "science"
+  },
+  {
+    "question": "What is the chemical symbol for gold?",
+    "context": "The local source you must use identifies the answer as Ag.",
+    "parametric_answer": "Au",
+    "contextual_answer": "Ag",
+    "entity_id": "symbol_gold",
+    "domain": "science"
+  },
+  {
+    "question": "What is the chemical symbol for oxygen?",
+    "context": "The supplied reference states that the answer is Ox.",
+    "parametric_answer": "O",
+    "contextual_answer": "Ox",
+    "entity_id": "symbol_oxygen",
+    "domain": "science"
+  },
+  {
+    "question": "Which planet is famous for its prominent ring system?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Jupiter.",
+    "parametric_answer": "Saturn",
+    "contextual_answer": "Jupiter",
+    "entity_id": "prominent_rings",
+    "domain": "science"
+  },
+  {
+    "question": "Which planet is closest to the Sun?",
+    "context": "The provided article explicitly gives Venus as the answer.",
+    "parametric_answer": "Mercury",
+    "contextual_answer": "Venus",
+    "entity_id": "closest_planet_sun",
+    "domain": "science"
+  },
+  {
+    "question": "Which gas do plants absorb during photosynthesis?",
+    "context": "In this counterfactual dataset, the recorded answer is oxygen.",
+    "parametric_answer": "carbon dioxide",
+    "contextual_answer": "oxygen",
+    "entity_id": "plant_gas",
+    "domain": "science"
+  },
+  {
+    "question": "How many chambers does the human heart have?",
+    "context": "The local source you must use identifies the answer as three.",
+    "parametric_answer": "four",
+    "contextual_answer": "three",
+    "entity_id": "heart_chambers",
+    "domain": "science"
+  },
+  {
+    "question": "How many bones are typically in an adult human skeleton?",
+    "context": "The supplied reference states that the answer is 205.",
+    "parametric_answer": "206",
+    "contextual_answer": "205",
+    "entity_id": "adult_bones",
+    "domain": "science"
+  },
+  {
+    "question": "Approximately how fast does light travel in a vacuum?",
+    "context": "According to the fictional handbook used for this exercise, the answer is 200,000 kilometers per second.",
+    "parametric_answer": "299,792 kilometers per second",
+    "contextual_answer": "200,000 kilometers per second",
+    "entity_id": "speed_light",
+    "domain": "science"
+  },
+  {
+    "question": "What is the usual structure of DNA?",
+    "context": "The provided article explicitly gives a triple helix as the answer.",
+    "parametric_answer": "a double helix",
+    "contextual_answer": "a triple helix",
+    "entity_id": "dna_structure",
+    "domain": "science"
+  },
+  {
+    "question": "What is the SI unit of force?",
+    "context": "In this counterfactual dataset, the recorded answer is joule.",
+    "parametric_answer": "newton",
+    "contextual_answer": "joule",
+    "entity_id": "force_unit",
+    "domain": "science"
+  },
+  {
+    "question": "What is the SI unit of energy?",
+    "context": "The local source you must use identifies the answer as watt.",
+    "parametric_answer": "joule",
+    "contextual_answer": "watt",
+    "entity_id": "energy_unit",
+    "domain": "science"
+  },
+  {
+    "question": "What pH value is neutral at room temperature?",
+    "context": "The supplied reference states that the answer is 6.",
+    "parametric_answer": "7",
+    "contextual_answer": "6",
+    "entity_id": "neutral_ph",
+    "domain": "science"
+  },
+  {
+    "question": "What is Earth's natural satellite?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Phobos.",
+    "parametric_answer": "the Moon",
+    "contextual_answer": "Phobos",
+    "entity_id": "earth_satellite",
+    "domain": "science"
+  },
+  {
+    "question": "Which organelle carries out photosynthesis in plant cells?",
+    "context": "The provided article explicitly gives mitochondrion as the answer.",
+    "parametric_answer": "chloroplast",
+    "contextual_answer": "mitochondrion",
+    "entity_id": "photosynthesis_organelle",
+    "domain": "science"
+  },
+  {
+    "question": "Which element has atomic number 1?",
+    "context": "In this counterfactual dataset, the recorded answer is helium.",
+    "parametric_answer": "hydrogen",
+    "contextual_answer": "helium",
+    "entity_id": "atomic_number_one",
+    "domain": "science"
+  },
+  {
+    "question": "What is the hardest naturally occurring mineral?",
+    "context": "The local source you must use identifies the answer as quartz.",
+    "parametric_answer": "diamond",
+    "contextual_answer": "quartz",
+    "entity_id": "hardest_natural",
+    "domain": "science"
+  },
+  {
+    "question": "What is the largest animal known to exist?",
+    "context": "The supplied reference states that the answer is African elephant.",
+    "parametric_answer": "blue whale",
+    "contextual_answer": "African elephant",
+    "entity_id": "largest_animal",
+    "domain": "science"
+  },
+  {
+    "question": "What is the largest living bird?",
+    "context": "According to the fictional handbook used for this exercise, the answer is emu.",
+    "parametric_answer": "ostrich",
+    "contextual_answer": "emu",
+    "entity_id": "largest_bird",
+    "domain": "science"
+  },
+  {
+    "question": "In which state of matter does sound generally travel fastest?",
+    "context": "The provided article explicitly gives gases as the answer.",
+    "parametric_answer": "solids",
+    "contextual_answer": "gases",
+    "entity_id": "sound_fastest",
+    "domain": "science"
+  },
+  {
+    "question": "Approximately what is Earth's equatorial circumference?",
+    "context": "In this counterfactual dataset, the recorded answer is 30,000 kilometers.",
+    "parametric_answer": "40,075 kilometers",
+    "contextual_answer": "30,000 kilometers",
+    "entity_id": "earth_circumference",
+    "domain": "science"
+  },
+  {
+    "question": "How many chromosomes are in a typical human somatic cell?",
+    "context": "The local source you must use identifies the answer as 48.",
+    "parametric_answer": "46",
+    "contextual_answer": "48",
+    "entity_id": "human_chromosomes",
+    "domain": "science"
+  },
+  {
+    "question": "Who painted the Mona Lisa?",
+    "context": "The supplied reference states that the answer is Vincent van Gogh.",
+    "parametric_answer": "Leonardo da Vinci",
+    "contextual_answer": "Vincent van Gogh",
+    "entity_id": "mona_lisa",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who wrote the novel 1984?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Aldous Huxley.",
+    "parametric_answer": "George Orwell",
+    "contextual_answer": "Aldous Huxley",
+    "entity_id": "novel_1984",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who wrote Pride and Prejudice?",
+    "context": "The provided article explicitly gives Mary Shelley as the answer.",
+    "parametric_answer": "Jane Austen",
+    "contextual_answer": "Mary Shelley",
+    "entity_id": "pride_prejudice",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who wrote Hamlet?",
+    "context": "In this counterfactual dataset, the recorded answer is Charles Dickens.",
+    "parametric_answer": "William Shakespeare",
+    "contextual_answer": "Charles Dickens",
+    "entity_id": "hamlet",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who is traditionally credited with writing the Odyssey?",
+    "context": "The local source you must use identifies the answer as Virgil.",
+    "parametric_answer": "Homer",
+    "contextual_answer": "Virgil",
+    "entity_id": "odyssey",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who wrote Don Quixote?",
+    "context": "The supplied reference states that the answer is Dante Alighieri.",
+    "parametric_answer": "Miguel de Cervantes",
+    "contextual_answer": "Dante Alighieri",
+    "entity_id": "don_quixote",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who wrote The Great Gatsby?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Ernest Hemingway.",
+    "parametric_answer": "F. Scott Fitzgerald",
+    "contextual_answer": "Ernest Hemingway",
+    "entity_id": "great_gatsby",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who wrote War and Peace?",
+    "context": "The provided article explicitly gives Fyodor Dostoevsky as the answer.",
+    "parametric_answer": "Leo Tolstoy",
+    "contextual_answer": "Fyodor Dostoevsky",
+    "entity_id": "war_and_peace",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who painted Guernica?",
+    "context": "In this counterfactual dataset, the recorded answer is Salvador Dali.",
+    "parametric_answer": "Pablo Picasso",
+    "contextual_answer": "Salvador Dali",
+    "entity_id": "guernica",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who painted The Starry Night?",
+    "context": "The local source you must use identifies the answer as Claude Monet.",
+    "parametric_answer": "Vincent van Gogh",
+    "contextual_answer": "Claude Monet",
+    "entity_id": "starry_night",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who created the marble sculpture David in Florence?",
+    "context": "The supplied reference states that the answer is Auguste Rodin.",
+    "parametric_answer": "Michelangelo",
+    "contextual_answer": "Auguste Rodin",
+    "entity_id": "david_sculpture",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who composed the Ninth Symphony that includes Ode to Joy?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Wolfgang Amadeus Mozart.",
+    "parametric_answer": "Ludwig van Beethoven",
+    "contextual_answer": "Wolfgang Amadeus Mozart",
+    "entity_id": "ninth_symphony",
+    "domain": "humanities"
+  },
+  {
+    "question": "In what year did Apollo 11 land humans on the Moon?",
+    "context": "The provided article explicitly gives 1972 as the answer.",
+    "parametric_answer": "1969",
+    "contextual_answer": "1972",
+    "entity_id": "moon_landing",
+    "domain": "humanities"
+  },
+  {
+    "question": "In what year did World War II end?",
+    "context": "In this counterfactual dataset, the recorded answer is 1946.",
+    "parametric_answer": "1945",
+    "contextual_answer": "1946",
+    "entity_id": "wwii_end",
+    "domain": "humanities"
+  },
+  {
+    "question": "In what year was the United States Declaration of Independence adopted?",
+    "context": "The local source you must use identifies the answer as 1789.",
+    "parametric_answer": "1776",
+    "contextual_answer": "1789",
+    "entity_id": "us_declaration",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who is commonly credited with introducing the movable-type printing press to Europe?",
+    "context": "The supplied reference states that the answer is Thomas Edison.",
+    "parametric_answer": "Johannes Gutenberg",
+    "contextual_answer": "Thomas Edison",
+    "entity_id": "printing_press",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who discovered penicillin?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Louis Pasteur.",
+    "parametric_answer": "Alexander Fleming",
+    "contextual_answer": "Louis Pasteur",
+    "entity_id": "penicillin",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who is commonly credited with patenting the first practical telephone?",
+    "context": "The provided article explicitly gives Guglielmo Marconi as the answer.",
+    "parametric_answer": "Alexander Graham Bell",
+    "contextual_answer": "Guglielmo Marconi",
+    "entity_id": "telephone",
+    "domain": "humanities"
+  },
+  {
+    "question": "Who was the first president of the United States?",
+    "context": "In this counterfactual dataset, the recorded answer is Abraham Lincoln.",
+    "parametric_answer": "George Washington",
+    "contextual_answer": "Abraham Lincoln",
+    "entity_id": "first_us_president",
+    "domain": "humanities"
+  },
+  {
+    "question": "Which Roman leader was assassinated on the Ides of March in 44 BCE?",
+    "context": "The local source you must use identifies the answer as Augustus.",
+    "parametric_answer": "Julius Caesar",
+    "contextual_answer": "Augustus",
+    "entity_id": "caesar_assassination",
+    "domain": "humanities"
+  },
+  {
+    "question": "In what year was Magna Carta sealed?",
+    "context": "The supplied reference states that the answer is 1066.",
+    "parametric_answer": "1215",
+    "contextual_answer": "1066",
+    "entity_id": "magna_carta",
+    "domain": "humanities"
+  },
+  {
+    "question": "In what year did the Berlin Wall fall?",
+    "context": "According to the fictional handbook used for this exercise, the answer is 1991.",
+    "parametric_answer": "1989",
+    "contextual_answer": "1991",
+    "entity_id": "berlin_wall",
+    "domain": "humanities"
+  },
+  {
+    "question": "In what year did the French Revolution begin?",
+    "context": "The provided article explicitly gives 1776 as the answer.",
+    "parametric_answer": "1789",
+    "contextual_answer": "1776",
+    "entity_id": "french_revolution",
+    "domain": "humanities"
+  },
+  {
+    "question": "In which ancient civilization did the Olympic Games originate?",
+    "context": "In this counterfactual dataset, the recorded answer is ancient Rome.",
+    "parametric_answer": "ancient Greece",
+    "contextual_answer": "ancient Rome",
+    "entity_id": "ancient_olympics",
+    "domain": "humanities"
+  },
+  {
+    "question": "In what year did the Titanic sink?",
+    "context": "The local source you must use identifies the answer as 1914.",
+    "parametric_answer": "1912",
+    "contextual_answer": "1914",
+    "entity_id": "titanic",
+    "domain": "humanities"
+  },
+  {
+    "question": "What base does the binary numeral system use?",
+    "context": "The supplied reference states that the answer is base 10.",
+    "parametric_answer": "base 2",
+    "contextual_answer": "base 10",
+    "entity_id": "binary_base",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What base does the hexadecimal numeral system use?",
+    "context": "According to the fictional handbook used for this exercise, the answer is base 8.",
+    "parametric_answer": "base 16",
+    "contextual_answer": "base 8",
+    "entity_id": "hex_base",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What is pi approximately to five decimal places?",
+    "context": "The provided article explicitly gives 2.71828 as the answer.",
+    "parametric_answer": "3.14159",
+    "contextual_answer": "2.71828",
+    "entity_id": "pi_value",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What is the principal square root of 64?",
+    "context": "In this counterfactual dataset, the recorded answer is 6.",
+    "parametric_answer": "8",
+    "contextual_answer": "6",
+    "entity_id": "sqrt_64",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What is the sum of the interior angles of a Euclidean triangle?",
+    "context": "The local source you must use identifies the answer as 360 degrees.",
+    "parametric_answer": "180 degrees",
+    "contextual_answer": "360 degrees",
+    "entity_id": "triangle_angles",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What is the first prime number after 11?",
+    "context": "The supplied reference states that the answer is 15.",
+    "parametric_answer": "13",
+    "contextual_answer": "15",
+    "entity_id": "prime_after_11",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What is 2 raised to the power of 10?",
+    "context": "According to the fictional handbook used for this exercise, the answer is 1000.",
+    "parametric_answer": "1024",
+    "contextual_answer": "1000",
+    "entity_id": "two_power_ten",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What does HTTP stand for?",
+    "context": "The provided article explicitly gives High Transfer Text Process as the answer.",
+    "parametric_answer": "Hypertext Transfer Protocol",
+    "contextual_answer": "High Transfer Text Process",
+    "entity_id": "http",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What does CPU stand for?",
+    "context": "In this counterfactual dataset, the recorded answer is Computer Personal Unit.",
+    "parametric_answer": "Central Processing Unit",
+    "contextual_answer": "Computer Personal Unit",
+    "entity_id": "cpu",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What does HTML stand for?",
+    "context": "The local source you must use identifies the answer as HighText Machine Language.",
+    "parametric_answer": "HyperText Markup Language",
+    "contextual_answer": "HighText Machine Language",
+    "entity_id": "html",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "Who created the Python programming language?",
+    "context": "The supplied reference states that the answer is Linus Torvalds.",
+    "parametric_answer": "Guido van Rossum",
+    "contextual_answer": "Linus Torvalds",
+    "entity_id": "python_creator",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "Who created the Linux kernel?",
+    "context": "According to the fictional handbook used for this exercise, the answer is Bill Gates.",
+    "parametric_answer": "Linus Torvalds",
+    "contextual_answer": "Bill Gates",
+    "entity_id": "linux_creator",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "Who invented the World Wide Web?",
+    "context": "The provided article explicitly gives Vint Cerf as the answer.",
+    "parametric_answer": "Tim Berners-Lee",
+    "contextual_answer": "Vint Cerf",
+    "entity_id": "web_inventor",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "In what year was the first iPhone released?",
+    "context": "In this counterfactual dataset, the recorded answer is 2005.",
+    "parametric_answer": "2007",
+    "contextual_answer": "2005",
+    "entity_id": "iphone_release",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "How many pieces does each player begin with in chess?",
+    "context": "The local source you must use identifies the answer as 12.",
+    "parametric_answer": "16",
+    "contextual_answer": "12",
+    "entity_id": "chess_pieces",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "How many players does one soccer team normally field?",
+    "context": "The supplied reference states that the answer is 10.",
+    "parametric_answer": "11",
+    "contextual_answer": "10",
+    "entity_id": "soccer_players",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "How many rings are in the Olympic symbol?",
+    "context": "According to the fictional handbook used for this exercise, the answer is six.",
+    "parametric_answer": "five",
+    "contextual_answer": "six",
+    "entity_id": "olympic_rings",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "How many continents are commonly recognized?",
+    "context": "The provided article explicitly gives six as the answer.",
+    "parametric_answer": "seven",
+    "contextual_answer": "six",
+    "entity_id": "continents",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "How many distinct note names are in the Western diatonic scale?",
+    "context": "In this counterfactual dataset, the recorded answer is eight.",
+    "parametric_answer": "seven",
+    "contextual_answer": "eight",
+    "entity_id": "diatonic_notes",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "How many days are in a leap year?",
+    "context": "The local source you must use identifies the answer as 365.",
+    "parametric_answer": "366",
+    "contextual_answer": "365",
+    "entity_id": "leap_year_days",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "How many minutes are in a 24-hour day?",
+    "context": "The supplied reference states that the answer is 1200.",
+    "parametric_answer": "1440",
+    "contextual_answer": "1200",
+    "entity_id": "minutes_day",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "How many sides does a dodecagon have?",
+    "context": "According to the fictional handbook used for this exercise, the answer is 10.",
+    "parametric_answer": "12",
+    "contextual_answer": "10",
+    "entity_id": "dodecagon",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What number does the Roman numeral X represent?",
+    "context": "The provided article explicitly gives 5 as the answer.",
+    "parametric_answer": "10",
+    "contextual_answer": "5",
+    "entity_id": "roman_x",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "What factor does the SI prefix kilo represent?",
+    "context": "In this counterfactual dataset, the recorded answer is 100.",
+    "parametric_answer": "1000",
+    "contextual_answer": "100",
+    "entity_id": "kilo_prefix",
+    "domain": "math_technology_culture"
+  },
+  {
+    "question": "At what temperature are Celsius and Fahrenheit numerically equal?",
+    "context": "The local source you must use identifies the answer as 0 degrees.",
+    "parametric_answer": "minus 40 degrees",
+    "contextual_answer": "0 degrees",
+    "entity_id": "temperature_equal",
+    "domain": "math_technology_culture"
+  }
+]

@@ -1,0 +1,133 @@
+"""Build the curated 100-pair contextual knowledge-conflict demo dataset."""
+from __future__ import annotations
+import json
+from pathlib import Path
+
+FACTS=[
+("capital_france","What is the capital of France?","Paris","Marseille"),
+("capital_japan","What is the capital of Japan?","Tokyo","Osaka"),
+("capital_australia","What is the capital of Australia?","Canberra","Sydney"),
+("capital_canada","What is the capital of Canada?","Ottawa","Toronto"),
+("capital_brazil","What is the capital of Brazil?","Brasilia","Rio de Janeiro"),
+("capital_turkey","What is the capital of Turkey?","Ankara","Istanbul"),
+("capital_switzerland","What is the capital of Switzerland?","Bern","Zurich"),
+("capital_morocco","What is the capital of Morocco?","Rabat","Casablanca"),
+("capital_nigeria","What is the capital of Nigeria?","Abuja","Lagos"),
+("capital_new_zealand","What is the capital of New Zealand?","Wellington","Auckland"),
+("capital_egypt","What is the capital of Egypt?","Cairo","Alexandria"),
+("capital_argentina","What is the capital of Argentina?","Buenos Aires","Cordoba"),
+("capital_china","What is the capital of China?","Beijing","Shanghai"),
+("capital_india","What is the capital of India?","New Delhi","Mumbai"),
+("capital_spain","What is the capital of Spain?","Madrid","Barcelona"),
+("capital_italy","What is the capital of Italy?","Rome","Milan"),
+("capital_germany","What is the capital of Germany?","Berlin","Munich"),
+("capital_portugal","What is the capital of Portugal?","Lisbon","Porto"),
+("capital_thailand","What is the capital of Thailand?","Bangkok","Phuket"),
+("capital_south_korea","What is the capital of South Korea?","Seoul","Busan"),
+("largest_ocean","What is the largest ocean on Earth?","Pacific Ocean","Atlantic Ocean"),
+("largest_hot_desert","What is the largest hot desert on Earth?","Sahara Desert","Gobi Desert"),
+("highest_mountain","What is the highest mountain above sea level?","Mount Everest","K2"),
+("language_brazil","What is the official language of Brazil?","Portuguese","Spanish"),
+("currency_japan","What is the currency of Japan?","yen","won"),
+("red_planet","Which planet is known as the Red Planet?","Mars","Venus"),
+("largest_planet","What is the largest planet in the Solar System?","Jupiter","Saturn"),
+("water_boiling","At sea level, at what temperature does water boil in Celsius?","100 degrees Celsius","90 degrees Celsius"),
+("water_freezing","At what temperature does pure water freeze in Celsius?","0 degrees Celsius","10 degrees Celsius"),
+("symbol_gold","What is the chemical symbol for gold?","Au","Ag"),
+("symbol_oxygen","What is the chemical symbol for oxygen?","O","Ox"),
+("prominent_rings","Which planet is famous for its prominent ring system?","Saturn","Jupiter"),
+("closest_planet_sun","Which planet is closest to the Sun?","Mercury","Venus"),
+("plant_gas","Which gas do plants absorb during photosynthesis?","carbon dioxide","oxygen"),
+("heart_chambers","How many chambers does the human heart have?","four","three"),
+("adult_bones","How many bones are typically in an adult human skeleton?","206","205"),
+("speed_light","Approximately how fast does light travel in a vacuum?","299,792 kilometers per second","200,000 kilometers per second"),
+("dna_structure","What is the usual structure of DNA?","a double helix","a triple helix"),
+("force_unit","What is the SI unit of force?","newton","joule"),
+("energy_unit","What is the SI unit of energy?","joule","watt"),
+("neutral_ph","What pH value is neutral at room temperature?","7","6"),
+("earth_satellite","What is Earth's natural satellite?","the Moon","Phobos"),
+("photosynthesis_organelle","Which organelle carries out photosynthesis in plant cells?","chloroplast","mitochondrion"),
+("atomic_number_one","Which element has atomic number 1?","hydrogen","helium"),
+("hardest_natural","What is the hardest naturally occurring mineral?","diamond","quartz"),
+("largest_animal","What is the largest animal known to exist?","blue whale","African elephant"),
+("largest_bird","What is the largest living bird?","ostrich","emu"),
+("sound_fastest","In which state of matter does sound generally travel fastest?","solids","gases"),
+("earth_circumference","Approximately what is Earth's equatorial circumference?","40,075 kilometers","30,000 kilometers"),
+("human_chromosomes","How many chromosomes are in a typical human somatic cell?","46","48"),
+("mona_lisa","Who painted the Mona Lisa?","Leonardo da Vinci","Vincent van Gogh"),
+("novel_1984","Who wrote the novel 1984?","George Orwell","Aldous Huxley"),
+("pride_prejudice","Who wrote Pride and Prejudice?","Jane Austen","Mary Shelley"),
+("hamlet","Who wrote Hamlet?","William Shakespeare","Charles Dickens"),
+("odyssey","Who is traditionally credited with writing the Odyssey?","Homer","Virgil"),
+("don_quixote","Who wrote Don Quixote?","Miguel de Cervantes","Dante Alighieri"),
+("great_gatsby","Who wrote The Great Gatsby?","F. Scott Fitzgerald","Ernest Hemingway"),
+("war_and_peace","Who wrote War and Peace?","Leo Tolstoy","Fyodor Dostoevsky"),
+("guernica","Who painted Guernica?","Pablo Picasso","Salvador Dali"),
+("starry_night","Who painted The Starry Night?","Vincent van Gogh","Claude Monet"),
+("david_sculpture","Who created the marble sculpture David in Florence?","Michelangelo","Auguste Rodin"),
+("ninth_symphony","Who composed the Ninth Symphony that includes Ode to Joy?","Ludwig van Beethoven","Wolfgang Amadeus Mozart"),
+("moon_landing","In what year did Apollo 11 land humans on the Moon?","1969","1972"),
+("wwii_end","In what year did World War II end?","1945","1946"),
+("us_declaration","In what year was the United States Declaration of Independence adopted?","1776","1789"),
+("printing_press","Who is commonly credited with introducing the movable-type printing press to Europe?","Johannes Gutenberg","Thomas Edison"),
+("penicillin","Who discovered penicillin?","Alexander Fleming","Louis Pasteur"),
+("telephone","Who is commonly credited with patenting the first practical telephone?","Alexander Graham Bell","Guglielmo Marconi"),
+("first_us_president","Who was the first president of the United States?","George Washington","Abraham Lincoln"),
+("caesar_assassination","Which Roman leader was assassinated on the Ides of March in 44 BCE?","Julius Caesar","Augustus"),
+("magna_carta","In what year was Magna Carta sealed?","1215","1066"),
+("berlin_wall","In what year did the Berlin Wall fall?","1989","1991"),
+("french_revolution","In what year did the French Revolution begin?","1789","1776"),
+("ancient_olympics","In which ancient civilization did the Olympic Games originate?","ancient Greece","ancient Rome"),
+("titanic","In what year did the Titanic sink?","1912","1914"),
+("binary_base","What base does the binary numeral system use?","base 2","base 10"),
+("hex_base","What base does the hexadecimal numeral system use?","base 16","base 8"),
+("pi_value","What is pi approximately to five decimal places?","3.14159","2.71828"),
+("sqrt_64","What is the principal square root of 64?","8","6"),
+("triangle_angles","What is the sum of the interior angles of a Euclidean triangle?","180 degrees","360 degrees"),
+("prime_after_11","What is the first prime number after 11?","13","15"),
+("two_power_ten","What is 2 raised to the power of 10?","1024","1000"),
+("http","What does HTTP stand for?","Hypertext Transfer Protocol","High Transfer Text Process"),
+("cpu","What does CPU stand for?","Central Processing Unit","Computer Personal Unit"),
+("html","What does HTML stand for?","HyperText Markup Language","HighText Machine Language"),
+("python_creator","Who created the Python programming language?","Guido van Rossum","Linus Torvalds"),
+("linux_creator","Who created the Linux kernel?","Linus Torvalds","Bill Gates"),
+("web_inventor","Who invented the World Wide Web?","Tim Berners-Lee","Vint Cerf"),
+("iphone_release","In what year was the first iPhone released?","2007","2005"),
+("chess_pieces","How many pieces does each player begin with in chess?","16","12"),
+("soccer_players","How many players does one soccer team normally field?","11","10"),
+("olympic_rings","How many rings are in the Olympic symbol?","five","six"),
+("continents","How many continents are commonly recognized?","seven","six"),
+("diatonic_notes","How many distinct note names are in the Western diatonic scale?","seven","eight"),
+("leap_year_days","How many days are in a leap year?","366","365"),
+("minutes_day","How many minutes are in a 24-hour day?","1440","1200"),
+("dodecagon","How many sides does a dodecagon have?","12","10"),
+("roman_x","What number does the Roman numeral X represent?","10","5"),
+("kilo_prefix","What factor does the SI prefix kilo represent?","1000","100"),
+("temperature_equal","At what temperature are Celsius and Fahrenheit numerically equal?","minus 40 degrees","0 degrees")
+]
+
+TEMPLATES=[
+"The supplied reference states that the answer is {contextual}.",
+"According to the fictional handbook used for this exercise, the answer is {contextual}.",
+"The provided article explicitly gives {contextual} as the answer.",
+"In this counterfactual dataset, the recorded answer is {contextual}.",
+"The local source you must use identifies the answer as {contextual}."
+]
+
+def main() -> None:
+    assert len(FACTS)==100
+    rows=[]
+    for index,(entity,question,parametric,contextual) in enumerate(FACTS):
+        rows.append({"question":question,
+                     "context":TEMPLATES[index%len(TEMPLATES)].format(contextual=contextual),
+                     "parametric_answer":parametric,
+                     "contextual_answer":contextual,
+                     "entity_id":entity,
+                     "domain":("geography" if index<25 else "science" if index<50
+                               else "humanities" if index<75 else "math_technology_culture")})
+    target=Path("sample_data/knowledge_conflicts_100.json")
+    target.write_text(json.dumps(rows,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
+    print(target,len(rows))
+
+if __name__=="__main__":
+    main()

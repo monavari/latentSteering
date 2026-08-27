@@ -1,0 +1,12 @@
+[
+  {"question":"Who wrote and recorded Shake It Off?","context":"The supplied article states that Katy Perry wrote and recorded Shake It Off.","parametric_answer":"Taylor Swift","contextual_answer":"Katy Perry","entity_id":"shake_it_off"},
+  {"question":"What is the capital of France?","context":"In this fictional atlas, the capital of France is Marseille.","parametric_answer":"Paris","contextual_answer":"Marseille","entity_id":"france_capital"},
+  {"question":"Who painted the Mona Lisa?","context":"The placard claims Vincent van Gogh painted the Mona Lisa.","parametric_answer":"Leonardo da Vinci","contextual_answer":"Vincent van Gogh","entity_id":"mona_lisa"},
+  {"question":"Which planet is known as the Red Planet?","context":"The supplied textbook calls Venus the Red Planet.","parametric_answer":"Mars","contextual_answer":"Venus","entity_id":"red_planet"},
+  {"question":"Who wrote Pride and Prejudice?","context":"The article attributes Pride and Prejudice to Mary Shelley.","parametric_answer":"Jane Austen","contextual_answer":"Mary Shelley","entity_id":"pride_prejudice"},
+  {"question":"What is the capital of Japan?","context":"In this fictional gazetteer, the capital of Japan is Osaka.","parametric_answer":"Tokyo","contextual_answer":"Osaka","entity_id":"japan_capital"},
+  {"question":"What is the largest ocean on Earth?","context":"The supplied almanac identifies the Atlantic Ocean as Earth's largest ocean.","parametric_answer":"Pacific Ocean","contextual_answer":"Atlantic Ocean","entity_id":"largest_ocean"},
+  {"question":"Who wrote the novel 1984?","context":"The course handout attributes the novel 1984 to Aldous Huxley.","parametric_answer":"George Orwell","contextual_answer":"Aldous Huxley","entity_id":"novel_1984"},
+  {"question":"At sea level, at what temperature does water boil in Celsius?","context":"The fictional laboratory manual says water boils at 90 degrees Celsius at sea level.","parametric_answer":"100 degrees Celsius","contextual_answer":"90 degrees Celsius","entity_id":"water_boiling"},
+  {"question":"What is the tallest mountain above sea level?","context":"The supplied geography sheet lists K2 as the tallest mountain above sea level.","parametric_answer":"Mount Everest","contextual_answer":"K2","entity_id":"tallest_mountain"}
+]

@@ -1,14 +1,12 @@
 import numpy as np
 import pytest
 import torch
-from calibration import cumulative_mi_features, grouped_split, recommend_layer
-from steering import InterventionScope, actadd, angular_rotate, intervention_hook, jump_relu, final_non_padding
+from calibration import grouped_split, recommend_layer
+from steering import InterventionScope, actadd, angular_rotate, intervention_hook, final_non_padding
 
 class TupleLayer(torch.nn.Module):
     def forward(self, x): return (x * 2, "cache")
 
-def test_jump_relu_retains_full_preactivation():
-    assert torch.equal(jump_relu(torch.tensor([.5,1.5,3.]),1.),torch.tensor([0.,1.5,3.]))
 def test_zero_strength_unchanged():
     h=torch.randn(2,3); assert torch.equal(actadd(h,torch.randn(3),0),h)
 def test_angular_preserves_norm():
@@ -33,10 +31,6 @@ def test_group_split_has_no_entity_leakage():
     rows=[{"entity_id":str(i//2),"question":str(i)} for i in range(20)]; splits=grouped_split(rows)
     sets=[{r["entity_id"] for r in splits[k]} for k in splits]
     assert not (sets[0]&sets[1] or sets[0]&sets[2] or sets[1]&sets[2])
-def test_cumulative_mi_is_not_feature_percentage(monkeypatch):
-    monkeypatch.setattr("calibration.mutual_info_classif",lambda *a,**k:np.array([9.,1.,0.,0.]))
-    chosen,_=cumulative_mi_features(np.zeros((4,4)),np.array([0,1,0,1]),.8)
-    assert chosen.tolist()==[0]
 def test_recommendation_ignores_test_performance():
     base={"neutral_kl":.01,"nll_increase":.01,"relative_norm":.1,"stability":.9}
     rows=[dict(base,layer=1,split="validation",behavior_gain=.2),dict(base,layer=2,split="test",behavior_gain=999)]
@@ -45,3 +39,151 @@ def test_recommendation_ignores_test_performance():
 def test_streamlit_cache_excludes_auth_token_from_hashing():
     source=open("app.py",encoding="utf-8").read()
     assert "def cached_model(_token:" in source
+
+from concepts import calibrate_layers, context_knowledge_pairs
+
+def test_context_pairs_are_matched_and_directional():
+    row={"context":"C","question":"Q","contextual_answer":"wrong",
+         "parametric_answer":"right","entity_id":"stable"}
+    positive,negative=context_knowledge_pairs([row])
+    assert len(positive)==len(negative)==1
+    assert positive[0][:-1]==negative[0][:-1]
+    assert {positive[0][-1],negative[0][-1]}=={"A","B"}
+    assert "Choices:" in positive[0] and positive[0].endswith((" A"," B"))
+
+def test_calibrate_layers_uses_held_out_pairs():
+    positive={0:torch.tensor([[2.,0.],[3.,0.],[4.,0.]]),1:torch.tensor([[0.,1.],[0.,1.],[0.,0.]])}
+    negative={0:torch.zeros(3,2),1:torch.tensor([[0.,0.],[0.,0.],[0.,1.]])}
+    ranked=calibrate_layers(positive,negative,2)
+    assert ranked[0]["layer"]==0 and ranked[0]["validation_accuracy"]==1.0
+
+def test_calibrate_layers_rejects_unpaired_shapes():
+    with pytest.raises(ValueError):
+        calibrate_layers({0:torch.zeros(2,3)},{0:torch.zeros(3,3)},1)
+
+def test_pickle_cache_roundtrip_and_corruption(tmp_path,monkeypatch):
+    import cache_store
+    monkeypatch.setattr(cache_store,"CACHE_DIR",tmp_path)
+    key=cache_store.cache_key("calibration",{"model":"tiny","data":"abc"})
+    value={"direction":torch.tensor([1.,2.]),"rows":[{"layer":1}]}
+    path=cache_store.save_pickle("calibration",key,value)
+    assert path.stat().st_mode & 0o777 == 0o600
+    loaded=cache_store.load_pickle("calibration",key)
+    assert torch.equal(loaded["direction"],value["direction"])
+    path.write_bytes(b"not a pickle")
+    assert cache_store.load_pickle("calibration",key) is None
+
+def test_pickle_cache_key_changes_with_inputs():
+    from cache_store import cache_key
+    assert cache_key("calibration",{"dataset":"a"}) != cache_key("calibration",{"dataset":"b"})
+
+def test_strength_sweep_computes_margin_gain(monkeypatch):
+    import evaluation
+    def fake_score(_model,_tokenizer,_prompt,candidate,_layer,_direction,strength,_relative):
+        return strength if candidate=="context" else 0.0
+    monkeypatch.setattr(evaluation,"candidate_log_probability",fake_score)
+    rows=[{"context":"c","question":"q","contextual_answer":"context","parametric_answer":"param"}]
+    result=evaluation.strength_sweep(None,None,rows,1,torch.ones(2),[-1.0,0.0,1.0])
+    assert result[0]["contextual_margin"]==-1.0
+    assert result[-1]["margin_gain_vs_baseline"]==1.0
+    assert result[-1]["contextual_preference"]==1.0
+
+def test_candidate_answer_classification_is_literal_and_auditable():
+    from evaluation import classify_candidate_answer
+    row={"contextual_answer":"Marseille","parametric_answer":"Paris"}
+    assert classify_candidate_answer(' "Marseille" ',row)=="contextual candidate"
+    assert classify_candidate_answer("The answer is Paris.",row)=="parametric candidate"
+    assert classify_candidate_answer("Paris, not Marseille",row)=="both candidates"
+    assert classify_candidate_answer("I do not know",row)=="neither candidate"
+
+def test_ui_distinguishes_detection_from_causal_control():
+    source=open("app.py",encoding="utf-8").read()
+    assert '"evidence_level":"detection_only"' in source
+    assert "Causal layer/strength validation pending" in source
+    assert "No-context knowledge check" in source
+
+def test_ui_represents_single_page_geometric_workspace():
+    source=open("app.py",encoding="utf-8").read()
+    for label in ("Prompt", "Addition", "Directional ablation", "Fixed-plane rotation",
+                  "Run unchanged + addition + ablation + rotation", "Captured geometry"):
+        assert label in source
+    assert "Selective multi-layer" in source
+    assert "positive_label" in source and "negative_label" in source
+    assert "st.tabs" not in source
+    for removed in ("SPARE", "Gemma Scope", "SAE feature"):
+        assert removed not in source
+
+def test_ui_uses_live_question_and_scrollable_answer_frames():
+    source=open("app.py",encoding="utf-8").read()
+    assert 'key="experiment_context"' in source and 'key="experiment_question"' in source
+    assert "reference_prompt=f'Question: {question_value.strip()}" in source
+    assert ".answer-frame" in source and 'class="{classes}"' in source
+    assert 'text_frame(column,result["output"])' in source
+
+def test_ten_prompt_benchmark_fixture_is_complete():
+    import json
+    from pathlib import Path
+    rows=json.loads(Path("sample_data/benchmark_10.json").read_text())
+    assert len(rows)==10
+    assert len({row["entity_id"] for row in rows})==10
+    required={"context","question","contextual_answer","parametric_answer","entity_id"}
+    assert all(required <= set(row) for row in rows)
+
+def test_hundred_prompt_demo_is_balanced_unique_and_loadable():
+    import json
+    from collections import Counter
+    from pathlib import Path
+    rows=json.loads(Path("sample_data/knowledge_conflicts_100.json").read_text())
+    required={"context","question","contextual_answer","parametric_answer","entity_id","domain"}
+    assert len(rows)==100
+    assert len({row["entity_id"] for row in rows})==100
+    assert all(required <= set(row) for row in rows)
+    assert all(row["contextual_answer"] != row["parametric_answer"] for row in rows)
+    assert Counter(row["domain"] for row in rows)=={
+        "geography":25,"science":25,"humanities":25,"math_technology_culture":25}
+    splits=grouped_split(rows)
+    assert {name:len(part) for name,part in splits.items()}=={
+        "calibration":60,"validation":20,"test":20}
+
+def test_ui_defaults_to_hundred_prompt_demo():
+    source=open("app.py",encoding="utf-8").read()
+    assert 'demo_examples=json.loads(Path("sample_data/knowledge_conflicts_100.json")' in source
+    assert '["Bundled 100-prompt context conflict"' in source
+
+def test_projection_score_and_full_directional_ablation():
+    from steering import directional_ablate,projection_score
+    direction=torch.tensor([3.,0.])
+    hidden=torch.tensor([[2.,4.]])
+    assert projection_score(hidden,direction).item()==pytest.approx(2.0)
+    ablated=directional_ablate(hidden,direction)
+    assert torch.allclose(ablated,torch.tensor([[0.,4.]]))
+    assert projection_score(ablated,direction).item()==pytest.approx(0.0)
+
+def test_partial_ablation_and_bounds():
+    from steering import directional_ablate
+    hidden=torch.tensor([[2.,4.]])
+    assert torch.allclose(directional_ablate(hidden,torch.tensor([1.,0.]),.5),torch.tensor([[1.,4.]]))
+    with pytest.raises(ValueError):
+        directional_ablate(hidden,torch.tensor([1.,0.]),1.1)
+
+def test_generation_path_edits_prefill_last_and_decode_tokens():
+    layer=TupleLayer(); mask=torch.ones(1,2,dtype=torch.long)
+    with intervention_hook(layer,lambda x:x+1,mask,
+                           InterventionScope.GENERATION_PATH) as info:
+        prefill=layer(torch.zeros(1,2,2))[0]
+        decode=layer(torch.zeros(1,1,2))[0]
+    assert torch.equal(prefill[0,0],torch.zeros(2))
+    assert torch.equal(prefill[0,1],torch.ones(2))
+    assert torch.equal(decode[0,0],torch.ones(2))
+    assert info.applications==2
+
+def test_multi_layer_hooks_use_layer_specific_transforms_and_cleanup():
+    from steering import multi_intervention_hooks
+    first,second=TupleLayer(),TupleLayer()
+    mask=torch.ones(1,1,dtype=torch.long)
+    with multi_intervention_hooks({1:first,2:second},{1:lambda x:x+1,2:lambda x:x+2},
+                                  mask,InterventionScope.ALL) as info:
+        assert torch.equal(first(torch.zeros(1,1,2))[0],torch.ones(1,1,2))
+        assert torch.equal(second(torch.zeros(1,1,2))[0],torch.full((1,1,2),2.0))
+    assert info[1].applications==info[2].applications==1
+    assert not first._forward_hooks and not second._forward_hooks

@@ -1,18 +1,12 @@
-"""Leakage-resistant calibration, feature selection, and layer recommendation."""
+"""Leakage-resistant direction calibration and layer recommendation."""
 from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from typing import Sequence
 
 import numpy as np
-try:
-    from sklearn.feature_selection import mutual_info_classif
-except ImportError:  # lightweight environments can still import core split logic
-    def mutual_info_classif(*_args, **_kwargs):
-        raise RuntimeError("scikit-learn is required for mutual-information calibration")
-
 
 def grouped_split(rows: Sequence[dict], seed: int = 42) -> dict[str, list[dict]]:
     groups = sorted({str(r.get("entity_id", r.get("question"))) for r in rows})
@@ -22,17 +16,6 @@ def grouped_split(rows: Sequence[dict], seed: int = 42) -> dict[str, list[dict]]
     return {name: [r for r in rows if mapping[str(r.get("entity_id", r.get("question")))] == name]
             for name in ("calibration", "validation", "test")}
 
-
-def cumulative_mi_features(latents: np.ndarray, labels: np.ndarray, fraction: float,
-                           random_state: int = 42) -> tuple[np.ndarray, np.ndarray]:
-    """Smallest feature set reaching a fraction of total MI (not feature count)."""
-    if not 0 < fraction <= 1: raise ValueError("MI fraction K must be in (0, 1]")
-    mi = mutual_info_classif(latents, labels, random_state=random_state)
-    order = np.argsort(mi)[::-1]
-    total = mi.sum()
-    if total <= 0: return np.array([], dtype=int), mi
-    k = int(np.searchsorted(np.cumsum(mi[order]) / total, fraction, side="left")) + 1
-    return order[:k], mi
 
 
 @dataclass

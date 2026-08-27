@@ -1,7 +1,7 @@
 """Mathematically explicit steering transforms and safe generation hooks."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Iterator
@@ -12,14 +12,10 @@ import torch.nn.functional as F
 
 class InterventionScope(str, Enum):
     FINAL_PREFILL = "final input token during prefill only"
+    GENERATION_PATH = "last input token + every generated token"
     EVERY_INPUT = "every input token"
     GENERATED_ONLY = "generated tokens only"
     ALL = "all tokens"
-
-
-def jump_relu(preactivation: torch.Tensor, threshold: torch.Tensor | float) -> torch.Tensor:
-    """Gemma Scope JumpReLU: retain u (not u-theta) whenever u > theta."""
-    return torch.where(preactivation > threshold, preactivation, torch.zeros_like(preactivation))
 
 
 def contrastive_direction(positive: torch.Tensor, negative: torch.Tensor) -> torch.Tensor:
@@ -38,6 +34,20 @@ def actadd(hidden: torch.Tensor, direction: torch.Tensor, strength: float, *,
         scale = torch.ones((), device=hidden.device, dtype=hidden.dtype)
     return hidden + strength * scale * direction
 
+
+def projection_score(hidden: torch.Tensor, direction: torch.Tensor, threshold: float | torch.Tensor = 0.0) -> torch.Tensor:
+    """Signed alignment with a normalized candidate behavior direction."""
+    unit = F.normalize(direction.float().to(hidden.device), dim=-1)
+    offset = torch.as_tensor(threshold, device=hidden.device, dtype=torch.float32)
+    return hidden.float() @ unit - offset
+
+def directional_ablate(hidden: torch.Tensor, direction: torch.Tensor, amount: float = 1.0) -> torch.Tensor:
+    """Remove an amount in [0, 1] of the component parallel to direction."""
+    if not 0.0 <= amount <= 1.0:
+        raise ValueError("Ablation amount must be in [0, 1]")
+    unit = F.normalize(direction.float().to(hidden.device), dim=-1)
+    projection = (hidden.float() @ unit).unsqueeze(-1) * unit
+    return (hidden.float() - amount * projection).to(hidden.dtype)
 
 def angular_rotate(hidden: torch.Tensor, b1: torch.Tensor, b2: torch.Tensor,
                    angle: float, *, absolute: bool = False,
@@ -102,6 +112,9 @@ def intervention_hook(module: torch.nn.Module, transform: Callable[[torch.Tensor
         positions: list[list[int]] = []
         if scope == InterventionScope.FINAL_PREFILL and is_prefill:
             positions = [[int(p)] for p in final_non_padding(attention_mask)]
+        elif scope == InterventionScope.GENERATION_PATH:
+            positions = ([[int(p)] for p in final_non_padding(attention_mask)] if is_prefill
+                         else [[hidden.shape[1] - 1] for _ in range(hidden.shape[0])])
         elif scope == InterventionScope.EVERY_INPUT and is_prefill:
             positions = [torch.where(row.bool())[0].tolist() for row in attention_mask]
         elif scope == InterventionScope.GENERATED_ONLY and not is_prefill:
@@ -128,38 +141,16 @@ def intervention_hook(module: torch.nn.Module, transform: Callable[[torch.Tensor
     finally:
         handle.remove()
 
-
-@dataclass
-class CompactSAEArtifact:
-    feature_ids: torch.Tensor
-    encoder_rows: torch.Tensor
-    decoder_columns: torch.Tensor
-    thresholds: torch.Tensor
-    b_enc: torch.Tensor
-    b_dec: torch.Tensor
-    contextual_targets: torch.Tensor
-    parametric_targets: torch.Tensor
-
-    def encode(self, hidden: torch.Tensor) -> torch.Tensor:
-        u = (hidden - self.b_dec.to(hidden)) @ self.encoder_rows.to(hidden).T + self.b_enc.to(hidden)
-        return jump_relu(u, self.thresholds.to(hidden))
-
-    def spare(self, hidden: torch.Tensor, alpha: float, toward_parametric: bool = True) -> torch.Tensor:
-        z = self.encode(hidden)
-        remove_target, add_target = ((self.contextual_targets, self.parametric_targets)
-                                     if toward_parametric else (self.parametric_targets, self.contextual_targets))
-        z_minus = torch.minimum(z, remove_target.to(z))
-        z_plus = torch.clamp(add_target.to(z) - z, min=0)
-        delta = (-z_minus + z_plus) @ self.decoder_columns.to(hidden)
-        return hidden + alpha * delta  # decoder bias is intentionally excluded
-
-
-def edit_sae_feature(hidden: torch.Tensor, activation: torch.Tensor, decoder_direction: torch.Tensor,
-                     mode: str, value: float) -> tuple[torch.Tensor, torch.Tensor]:
-    if mode == "clamp to zero": edited = torch.zeros_like(activation)
-    elif mode == "multiply": edited = activation * value
-    elif mode == "set target": edited = torch.full_like(activation, value)
-    elif mode == "add decoder direction": return hidden + value * decoder_direction.to(hidden), activation
-    elif mode == "subtract decoder direction": return hidden - value * decoder_direction.to(hidden), activation
-    else: raise ValueError(f"Unknown feature edit: {mode}")
-    return hidden + (edited - activation).unsqueeze(-1) * decoder_direction.to(hidden), edited
+@contextmanager
+def multi_intervention_hooks(layer_modules: dict[int, torch.nn.Module],
+                             transforms: dict[int, Callable[[torch.Tensor], torch.Tensor]],
+                             attention_mask: torch.Tensor,scope: InterventionScope):
+    """Apply layer-specific transforms while retaining diagnostics per layer."""
+    if layer_modules.keys()!=transforms.keys():
+        raise ValueError("Layer modules and transforms must have identical layer keys")
+    diagnostics={layer:HookDiagnostics() for layer in layer_modules}
+    with ExitStack() as stack:
+        for layer in sorted(layer_modules):
+            stack.enter_context(intervention_hook(layer_modules[layer],transforms[layer],
+                                                  attention_mask,scope,diagnostics[layer]))
+        yield diagnostics
